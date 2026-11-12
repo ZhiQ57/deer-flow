@@ -43,6 +43,8 @@
 | 前端 | Agent 类型缺少系统来源、只读状态等信息，卡片默认提供设置和删除 | 需要通用元数据和操作限制；保留现有 Agent 页面和聊天入口 |
 | 扩展注册 | 已能贡献工具、中间件、业务路由、服务、业务能力（`service_ability`）和业务状态合并，尚无本方案所需的完整系统定义与装配器契约 | 安装并启用后可按 `service_ability` 接管 DataAgent 的业务工具、中间件和状态；提示词与完整装配仍未接管 |
 
+DataAgent 的 harness 业务实现已删除。宿主只保留通用 `ServiceAbilityAdapter` 协议、Gateway 手动 SQL 路由使用的配置合同和 `deerflow.models.qwen_provider` 模型 provider；未在 `plugins:` 启用 `data-agent` 扩展时，DataAgent 请求会因缺少 service ability 而失败，不再回退旧实现。
+
 代码依据：[配置路径](../harness/deerflow/config/paths.py#L272)、[旧目录更新保护](../../app/gateway/routers/agents.py#L573)、[管理员接口](../../app/gateway/routers/admin_users.py#L36)、[前端 Agent 类型](../../../frontend/src/core/agents/types.ts#L24)。
 
 ### 工厂与官方应用装配的区别

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -23,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 class BaseServiceAbilityConfig(BaseModel):
     """业务能力字段抽象配置类"""
+
     # 业务名称
     service_name: str
     # 审批模式: auto=自动审批, on_ambiguity=仅在意图不明确时审批, always=总是审批.

@@ -1,6 +1,6 @@
 # DataAgent 源码迁移记录
 
-本文件记录从 `backend/packages/harness/deerflow/` 迁出的业务代码、对应目标和当前验证状态。迁移采用叠加方式：harness 原文件在本阶段不删除、不恢复；安装并启用扩展后，`agent_name=data-agent` 切换到扩展路径，默认会话和私人 Agent 路径不变。
+本文件记录从 `backend/packages/harness/deerflow/` 迁出的业务代码、对应目标和当前验证状态。端到端验收通过后，harness 中的 DataAgent 业务实现已删除；安装并启用扩展后，`agent_name=data-agent` 使用扩展路径，默认会话和私人 Agent 路径不变。
 
 ## 基线
 
@@ -57,8 +57,8 @@
 导入本包不会自动安装 hooks，也不会改变默认或私人 Agent。当前已接入的运行路径是：
 
 1. `extension install()` 通过 `registry.service_ability()` 发布名为 `data-agent` 的能力贡献；持久化业务状态名 `data_query` 由 `state_names` 声明。
-2. harness 的 `resolve_nested_service_ability_safely()` / `resolve_service_ability_safely()` 优先解析已安装扩展；`merge_service_states()` 使用扩展的状态合并函数。未安装扩展时才回退 `SERVICE_ABILITY_REGISTRY` 中的旧实现。
-3. 因此 `agent_name=data-agent` 的 Lead Agent 装配会使用 `data_agent.*` 的工具、中间件和配置模型，不再实例化 harness 旧 `DataAgentServiceAbility`。
+2. harness 的 `resolve_nested_service_ability_safely()` / `resolve_service_ability_safely()` 只解析已安装扩展贡献；`merge_service_states()` 使用扩展的状态合并函数。`SERVICE_ABILITY_REGISTRY` 仅作为空的宿主兼容入口保留，不再包含 DataAgent 实现。
+3. 因此 `agent_name=data-agent` 的 Lead Agent 装配会使用 `data_agent.*` 的工具、中间件和配置模型；未安装扩展时不会回退到 harness 旧实现。
 4. 扩展必须由扩展管理器安装并出现在 `config.yaml` 的 `plugins:` 中；仅把源码放在 `backend/packages/extensions/` 不会被宿主自动加载。
 
 以下适配点仍未接入生产 Gateway/Client 路径：
@@ -71,7 +71,26 @@
 6. `SqlStageMiddleware` 需要宿主提供实现了 `SqlSnapshotValidator` 的快照校验器；Gateway 现有的 `SqlExecutionService` 使用 flow 合同，不能直接当作该协议使用。
 7. 系统 Agent 授权、逐用户许可、记忆服务注入和提示词构造仍由宿主通用装配负责。
 
-当前状态是“源码已迁移，`agent_name=data-agent` 的 service ability 选择、工具、业务中间件和状态合并已切换扩展路径”，其余宿主适配点尚未切换。
+当前状态是“源码已迁移且 harness 业务实现已删除，`agent_name=data-agent` 的 service ability 选择、工具、业务中间件和状态合并全部由扩展提供”，其余宿主适配点尚未切换。
+
+## Harness 原始实现删除
+
+以下文件在 ego-browser 端到端验收通过后从 harness 删除：
+
+| 已删除文件 | 说明 |
+| --- | --- |
+| `agents/service_agent/data_agent/` | DataAgent 能力、配置、状态和 SQL/审批中间件实现 |
+| `agents/service_agent/state.py` | 已无引用的旧状态合并实现 |
+| `agents/middlewares/query_labels_middleware.py` | 标签中间件实现 |
+| `tools/builtins/ask_intent_approval_tool.py` | 审批工具实现 |
+| `tools/builtins/query_labels_tool.py` | 标签工具实现 |
+| `tools/builtins/entity_extract_tool.py` | 实体抽取工具实现，宿主内置工具列表同步移除 |
+
+宿主仍保留三类非业务实现：
+
+- `agents/service_agent/contracts.py`：通用 service ability 适配器协议。
+- `agents/service_agent/config.py`：Gateway 手动 SQL 路由使用的 DataAgent 配置合同。
+- `models/qwen_provider.py`：模型配置 `use: deerflow.models.qwen_provider:QwenChatModel` 的宿主 provider；扩展内保留迁移副本供独立安装使用。
 
 ## 验证
 
@@ -94,7 +113,7 @@ PYTHONPATH=backend uv run --no-sync --project backend python -m pytest \
 make extension-install SOURCE="$(pwd)/backend/packages/extensions/data_agent"
 ```
 
-安装后 `agent_name=data-agent` 的 `service_ability` 解析会优先命中本包的 `data-agent` 贡献；移除插件后回退 harness 旧实现。
+安装后 `agent_name=data-agent` 的 `service_ability` 解析会命中本包的 `data-agent` 贡献；移除插件后不再回退 harness 旧实现，DataAgent 请求会因缺少可用 service ability 而失败。
 
 ## 已删除的废弃依赖
 

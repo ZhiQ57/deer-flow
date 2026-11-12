@@ -731,7 +731,7 @@ def test_make_lead_agent_filters_clarification_tool_for_non_interactive_runs(mon
     assert captured_prompt_policy["policy"].mode.value == "scheduled"
 
 
-def test_make_lead_agent_wires_data_query_ability_and_server_allowlist(monkeypatch):
+def test_make_lead_agent_wires_data_query_ability_and_server_allowlist(monkeypatch, data_agent_extension):
     """正式 lead-agent 工厂必须按 service_ability 装配标签工具并冻结 SQL SubAgent 授权。"""
     app_config = _make_app_config([_make_model("safe-model", supports_thinking=False)])
     agent_config = AgentConfig(

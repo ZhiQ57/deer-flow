@@ -21,7 +21,6 @@ from deerflow.tools.builtins import (
     ask_clarification_tool,
     build_inspect_run_status_tool,
     cancel_background_task,
-    entity_extract_tool,
     list_background_tasks,
     list_uploaded_files,
     present_file_tool,
@@ -39,8 +38,7 @@ BUILTIN_TOOLS = [
     present_shared_artifact,
     ask_clarification_tool,
     review_skill_package,
-    entity_extract_tool,
-    # ADD: DataAgent 标签和 SQL 工具由 service_ability 按实例动态装配，不注册到全局工具面。
+    # DataAgent 标签、审批和实体抽取工具由已安装扩展按实例动态装配，不注册到全局工具面。
 ]
 
 SUBAGENT_TOOLS = [

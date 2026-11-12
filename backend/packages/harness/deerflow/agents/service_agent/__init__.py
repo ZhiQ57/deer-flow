@@ -1,10 +1,16 @@
-"""DataAgent service ability 扩展。"""
+"""Host-side service ability contracts.
 
-# ADD: 暴露 DataAgent service ability 配置和解析入口，避免业务模块互相导入实现细节。
+The DataAgent runtime implementation lives in the ``deerflow-data-agent``
+extension. This package keeps only the configuration contract the Gateway's
+manual SQL routes use and the generic adapter protocol.
+"""
+
 from .config import DataQueryServiceAbilityConfig
-from .registry import DataAgentServiceAbility
+from .contracts import ServiceAbilityAdapter, ServiceState, StateMerger
 
 __all__ = [
-    "DataAgentServiceAbility",
     "DataQueryServiceAbilityConfig",
+    "ServiceAbilityAdapter",
+    "ServiceState",
+    "StateMerger",
 ]

@@ -1,8 +1,12 @@
-"""DataAgent service ability 注册表。"""
+"""Service ability 解析与状态合并入口。
+
+业务实现已迁移到独立扩展包，由 ``ExtensionRegistry.service_ability()``
+注册。宿主只保留通用协议和一个空的兼容注册表，避免重新引入 DataAgent
+业务代码。
+"""
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -10,17 +14,12 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from deerflow.agents.service_agent.contracts import ServiceAbilityAdapter, ServiceState, StateMerger
-from deerflow.agents.service_agent.data_agent.service_ability import DataAgentServiceAbility
-from deerflow.agents.service_agent.data_agent.service_config import DataAgentServiceAbilityConfig
-from deerflow.agents.service_agent.data_agent.service_state import merge_data_query_state
 
 if TYPE_CHECKING:
     from deerflow.config.agents_config import AgentConfig
 
-logger = logging.getLogger(__name__)
 
-
-# 业务注册表抽象类
+# 兼容保留的宿主注册表；业务实现现在必须由扩展贡献提供。
 @dataclass(frozen=True)
 class ServiceAbilitySpec:
     config_cls: type[BaseModel]
@@ -28,14 +27,7 @@ class ServiceAbilitySpec:
     state_merger: StateMerger | None = None  # 可选的业务状态合并函数
 
 
-# 业务注册表字典
-SERVICE_ABILITY_REGISTRY: dict[str, ServiceAbilitySpec] = {
-    "data-agent": ServiceAbilitySpec(
-        config_cls=DataAgentServiceAbilityConfig,  # 配置类
-        adapter_cls=DataAgentServiceAbility,  # 适配器
-        state_merger=merge_data_query_state,  # 业务状态合并函数
-    ),
-}
+SERVICE_ABILITY_REGISTRY: dict[str, ServiceAbilitySpec] = {}
 
 
 def _extension_service_ability(service_name: str, *, include_state_names: bool = False) -> Any | None:

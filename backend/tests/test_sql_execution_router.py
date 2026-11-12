@@ -17,6 +17,8 @@ from app.gateway.modules.sql_execution.contracts import (
 )
 from app.gateway.modules.sql_execution.runtime_registry import sql_execution_runtime_registry
 
+pytestmark = pytest.mark.usefixtures("data_agent_extension")
+
 
 def _service_ability(*, enabled: bool = True) -> dict:
     """构造 DataAgent 查询能力配置。"""

@@ -17,6 +17,10 @@ import pytest
 # Make 'app' and 'deerflow' importable from any working directory
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+# The in-tree DataAgent extension is a separately installable package. Tests
+# that exercise a DataAgent run import it here instead of requiring an
+# operator-level ``deerflow extensions install``.
+sys.path.insert(0, str(Path(__file__).parent.parent / "packages" / "extensions"))
 
 # Break the circular import chain that exists in production code:
 #   deerflow.subagents.__init__
@@ -38,6 +42,27 @@ _executor_mock.MAX_CONCURRENT_SUBAGENTS = 3
 _executor_mock.get_background_task_result = MagicMock()
 
 sys.modules["deerflow.subagents.executor"] = _executor_mock
+
+
+@pytest.fixture()
+def data_agent_extension():
+    """Load the in-tree DataAgent extension for host service-ability tests.
+
+    The business implementation no longer lives in the harness, so tests that
+    resolve a DataAgent service ability must install the extension into a
+    local registry and bind that snapshot to agent assembly.
+    """
+    from data_agent.extension import install
+
+    from deerflow.extensions import bind_agent_build_extensions
+    from deerflow.extensions.registry import ExtensionRegistry
+
+    registry = ExtensionRegistry()
+    with registry.attributed_to("tests"):
+        install(registry, {})
+    loaded = registry.build()
+    with bind_agent_build_extensions(loaded):
+        yield loaded
 
 
 @pytest.fixture()

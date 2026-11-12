@@ -1,6 +1,6 @@
-
 # TDD: 通用业务状态
-from typing import TYPE_CHECKING, Any, Callable, Protocol, TypeAlias, TypedDict
+from collections.abc import Callable
+from typing import Any, Protocol, TypedDict
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool
@@ -13,7 +13,7 @@ class ServiceState(TypedDict, total=False):
     version: str
 
 
-StateMerger: TypeAlias = Callable[
+type StateMerger = Callable[
     [ServiceState | None, ServiceState],
     ServiceState | None,
 ]
@@ -24,7 +24,7 @@ class ServiceAbilityAdapter(Protocol):
 
     name: str
 
-    def filter_tools(self, tools: list[BaseTool]) -> list[BaseTool]: 
+    def filter_tools(self, tools: list[BaseTool]) -> list[BaseTool]:
         """过滤业务不允许使用的工具"""
         ...
 
@@ -32,10 +32,10 @@ class ServiceAbilityAdapter(Protocol):
         """构建业务工具"""
         ...
 
-    def build_middlewares(self) -> list[AgentMiddleware]: 
+    def build_middlewares(self) -> list[AgentMiddleware]:
         """构建业务中间件"""
         ...
 
-    def public_metadata(self) -> dict[str, Any]: 
+    def public_metadata(self) -> dict[str, Any]:
         """构建业务中间件"""
         ...

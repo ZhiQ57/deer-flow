@@ -139,10 +139,8 @@ def test_host_resolves_installed_extension_ability_before_legacy_registry(monkey
         install(registry, {})
     loaded = registry.build()
 
-    def _legacy_must_not_run(*args, **kwargs):
-        raise AssertionError("legacy harness DataAgent implementation must not be selected")
-
-    monkeypatch.setattr(host_registry.DataAgentServiceAbility, "build_middlewares", _legacy_must_not_run)
+    assert not hasattr(host_registry, "DataAgentServiceAbility")
+    assert "data-agent" not in host_registry.SERVICE_ABILITY_REGISTRY
     merged = object()
     monkeypatch.setattr(extension_state, "merge_data_query_state", lambda current, incoming: merged)
 
