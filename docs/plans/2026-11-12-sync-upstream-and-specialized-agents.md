@@ -46,9 +46,11 @@
 
 ## 4、专项智能体路径分析
 
-- [ ] 4.1 对照当前 DataAgent 配置、提示词、前端请求与后端执行入口。
-- [ ] 4.2 核实最新官方的自定义智能体、执行工厂、图注册和扩展机制及其支持边界。
-- [ ] 4.3 给出保留 `agent_name` 路由的推荐执行方案、迁移步骤和仍需自定义的部分，形成分析文档。
+- [X] 4.1 对照当前 DataAgent 配置、提示词、前端请求与后端执行入口。
+- [X] 4.2 核实最新官方的自定义智能体、执行工厂、图注册和扩展机制及其支持边界。
+- [X] 4.3 给出保留 `agent_name` 路由的推荐执行方案、迁移步骤和仍需自定义的部分，形成分析文档。
+
+分析文档：[专项智能体执行路径分析](../reviews/2026-11-12-specialized-agent-execution-path.md)。结论是官方仍支持 Custom Agent 与 `assistant_id`/`agent_name` 路由；当前不便主要来自后端重复装配和 `service_ability` 对核心的侵入。建议先统一 `resolve_agent_runtime()`，再演进为通用 `runtime_profile`，最后通过扩展 `AgentRuntimeContributor` 将 DataAgent 外置。
 
 ## 验证原则
 
