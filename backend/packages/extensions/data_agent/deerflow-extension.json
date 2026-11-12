@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "data-agent",
+  "locales": {
+    "zh-CN": {
+      "title": "DataAgent 业务组件",
+      "description": "提供查询标签、意图审批、实体抽取及对应的业务配置和状态组件。",
+      "usage": [
+        {
+          "title": "显式装配",
+          "description": "由宿主在选中并授权 DataAgent 后调用组件构造器；安装扩展不会切换现有对话的执行路径。"
+        }
+      ]
+    }
+  }
+}

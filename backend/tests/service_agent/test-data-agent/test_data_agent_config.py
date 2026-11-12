@@ -36,14 +36,9 @@ DATA_AGENT_SOUL_PATHS = (
 DATA_AGENT_SOUL_REQUIRED_MARKERS = (
     "sqlrag_retrieve",
     "hybrid-search",
-    "search-values",
-    "publish_query_labels",
-    "ambiguities",
-    "awaiting_confirmation",
-    "sql-subagent",
-    "data_validate_sql",
-    "data_execute_sql",
-    "不得直接执行 SQL",
+    "sql_execute",
+    "rows",
+    "DataAgent",
 )
 
 
@@ -63,7 +58,7 @@ def test_data_agent_template_matches_custom_agent_schema() -> None:
     assert agent_config.name == "data-agent"
     assert agent_config.model == "Qwen3.6-plus"
     assert agent_config.tool_groups == ["file:read"]
-    assert agent_config.skills == ["table-rag-agent", "data-analysis", "chart-visualization"]
+    assert agent_config.skills == ["data-analysis", "chart-visualization"]
 
 
 def test_data_agent_skill_whitelist_references_installed_public_skills() -> None:
@@ -75,7 +70,7 @@ def test_data_agent_skill_whitelist_references_installed_public_skills() -> None
     Return:
         None。断言 Skill frontmatter 名称存在。
     """
-    # Skill 白名单使用 frontmatter name，而不是目录名；TableRAG 目录名为 z_sqltable-rag。
+    # Skill 白名单使用 frontmatter name，而不是目录名。
     config_data = yaml.safe_load((DATA_AGENT_DOCS_DIR / "config.yaml").read_text(encoding="utf-8"))
     expected_skill_names = set(config_data["skills"])
 
@@ -108,44 +103,35 @@ def test_data_agent_souls_enforce_structured_query_flow() -> None:
         assert not missing, f"{soul_path} 缺少 DataAgent 查询闭环规则：{missing}"
 
 
-def test_extensions_example_contains_disabled_tablerag_mcp_server() -> None:
-    """校验 extensions 示例包含默认关闭的 TableRAG MCP server。
+def test_extensions_example_has_no_local_table_rag_server() -> None:
+    """校验 extensions 示例不再声明已废弃的本地 TableRAG MCP server。
 
     Args:
         无。
 
     Return:
-        None。断言示例 JSON 可被 ExtensionsConfig 解析。
+        None。断言示例 JSON 可被 ExtensionsConfig 解析，且不含 table_rag。
     """
     # 示例文件不能包含真实凭据，只能通过环境变量占位符注入运行时配置。
     raw = json.loads((REPO_ROOT / "extensions_config.example.json").read_text(encoding="utf-8"))
     extensions_config = ExtensionsConfig.model_validate(raw)
-    tablerag = extensions_config.mcp_servers["tablerag"]
 
-    assert tablerag.enabled is False
-    assert tablerag.type == "stdio"
-    assert tablerag.command == "python"
-    assert tablerag.args == ["-m", "table_rag.mcp", "--transport", "stdio"]
-    assert tablerag.tool_name_prefix is False
-    assert tablerag.env["TABLERAG_MCP_CONFIG"] == "$TABLERAG_CONFIG"
-    assert tablerag.env["TABLERAG_MCP_INDEX_DSN"] == "$TABLERAG_MCP_INDEX_DSN"
-    assert "TABLERAG_MCP_SOURCE_DSN" not in tablerag.env
-    assert "TABLERAG_MCP_ALLOW_INITIALIZE" not in tablerag.env
-    assert "TABLERAG_MCP_ALLOW_SYNC_VALUES" not in tablerag.env
+    assert "tablerag" not in extensions_config.mcp_servers
+    assert "sqltable-rag" not in extensions_config.mcp_servers
+    assert all("table_rag" not in json.dumps(server.model_dump(mode="json")) for server in extensions_config.mcp_servers.values())
 
 
-def test_table_rag_package_is_included_in_harness_wheel() -> None:
-    """校验 deerflow-harness wheel 会打包 table_rag 模块。
+def test_harness_wheel_does_not_package_a_table_rag_implementation() -> None:
+    """校验 harness wheel 不再打包已废弃的 table_rag 模块。
 
     Args:
         无。
 
     Return:
-        None。断言 stdio MCP 子进程可通过 python -m table_rag.mcp 方式找到模块。
+        None。本地检索实现必须由外部 MCP 服务提供。
     """
-    # DataAgent 原生 MCP 启动依赖模块级入口，因此 table_rag 必须进入 harness wheel。
     pyproject = tomllib.loads((REPO_ROOT / "backend" / "packages" / "harness" / "pyproject.toml").read_text(encoding="utf-8"))
     packages = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
 
     assert "deerflow" in packages
-    assert "table_rag" in packages
+    assert "table_rag" not in packages

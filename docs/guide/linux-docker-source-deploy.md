@@ -4,7 +4,7 @@
 
 - 服务器上保留 `docs/guide/linux-local-start.md` 已经创建的 PostgreSQL、Redis 和 Nginx 容器。
 - 前端和 Gateway 后端改为由 Docker Compose 启动。
-- SQL Execute 和 TableRAG MCP 也由同一个 Compose 项目启动（端口 `8003`、`8004`）。
+- SQL Execute MCP 由同一个 Compose 项目启动（端口 `8003`）；SQLRAG 检索由外部 HTTP MCP 服务提供。
 - 前端、后端使用服务器上的 Git 工作区作为源码挂载目录。
 - Docker 容器设置为 `unless-stopped`，服务器重启或 Docker 服务重启后自动拉起。
 - 代码更新后执行一次 Compose 重建/重启，不需要再手动打开两个终端启动前后端。
@@ -43,7 +43,6 @@ Docker Nginx     :2026
 Docker Gateway   :8001
 Docker Frontend  :3000
 Docker SQL Execute :8003
-Docker TableRAG    :8004
 Docker Nginx     :2026
 ```
 
@@ -55,9 +54,10 @@ Docker Nginx     :2026
 docker/docker-compose-source-host.yaml
 ```
 
-它定义 `gateway`、`frontend`、`sql-execute` 和 `sqltable-rag`，不会重复定义或删除
+它定义 `gateway`、`frontend` 和 `sql-execute`，不会重复定义或删除
 现有 PostgreSQL、Redis、Nginx 容器。SQL MCP 服务会读取 `.env` 中的
-`DATA_AGENT_MYSQL_DSN`、`DATA_AGENT_POSTGRES_DSN` 和 `TABLERAG_MCP_INDEX_DSN`。
+`DATA_AGENT_MYSQL_DSN` 和 `DATA_AGENT_POSTGRES_DSN`。SQLRAG 检索地址通过
+`SQLRAG_MCP_URL` 指向外部 HTTP MCP 服务。
 
 ## 2. 前置条件
 
@@ -137,7 +137,6 @@ sandbox 配置仍按项目实际情况填写。真实 API Key、数据库密码�
 | 容器 | 用途 | 宿主机端口 |
 | --- | --- | --- |
 | `deer-flow-source-sql-execute` | 只读 SQL 执行 MCP | `0.0.0.0:8003` |
-| `deer-flow-source-sqltable-rag` | TableRAG MCP | `0.0.0.0:8004` |
 
 查看状态：
 

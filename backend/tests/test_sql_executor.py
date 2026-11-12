@@ -31,7 +31,6 @@ def _config(*, max_execution_attempts: int = 3) -> DataQueryServiceAbilityConfig
             "type": "data_query",
             "version": 1,
             "enable_sql_rag": True,
-            "table_rag_config": "tablerag.yaml",
             "data_source_id": "sales-pg",
             "source_binding_mode": "same_physical_target",
             "confirmation_mode": "auto",
@@ -65,10 +64,106 @@ def _binding(config: DataQueryServiceAbilityConfig) -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def _database_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """为每个测试提供同物理目标的检索和执行 DSN。"""
-    dsn = "postgresql://readonly:secret@db.local:5432/sales"
-    monkeypatch.setenv("DATA_AGENT_SQL_DSN", dsn)
-    monkeypatch.setenv("TABLERAG_MCP_INDEX_DSN", dsn)
+    """为每个测试提供执行数据库 DSN。"""
+    monkeypatch.setenv("DATA_AGENT_SQL_DSN", "postgresql://readonly:test-key@db.local:5432/sales")
+
+
+@pytest.mark.parametrize("binding_mode", ["same_physical_target", "logical_data_source"])
+def test_manual_sql_execution_needs_no_index_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+    binding_mode: str,
+) -> None:
+    """实际 SQL 服务在只有执行 DSN 时仍能完成绑定、校验和只读执行。"""
+    payload = _config().model_dump(mode="python")
+    payload["source_binding_mode"] = binding_mode
+    config = DataQueryServiceAbilityConfig.model_validate(payload)
+    env = {"DATA_AGENT_SQL_DSN": "postgresql://readonly:test-key@db.local:5432/sales"}
+    service = SqlExecutionService(config, env=env)
+    validation = service.validate(SqlValidationRequest(sql="SELECT region FROM public.orders", source="manual_ui"))
+    assert validation["valid"] is True
+
+    calls = []
+
+    def execute(sql, dsn, ability):
+        calls.append((sql, dsn, ability.sql_execution.readonly))
+        return ["region"], [("华东",)]
+
+    monkeypatch.setattr("app.gateway.modules.sql_execution.drivers.execute_postgres", execute)
+    result = service.execute(
+        SqlExecutionRequest(
+            sql=validation["executable_sql"],
+            validation_digest=validation["validation_digest"],
+            validation=validation,
+            source="manual_ui",
+        )
+    )
+    binding = resolve_data_source_binding(config, env=env)
+
+    assert result["ok"] is True
+    assert result["rows"] == [{"region": "华东"}]
+    assert calls == [(validation["executable_sql"], env["DATA_AGENT_SQL_DSN"], True)]
+    assert binding["execution_target_fingerprint"].startswith("sha256:")
+    assert binding["binding_fingerprint"] == validation["binding_fingerprint"]
+    assert env["DATA_AGENT_SQL_DSN"] not in json.dumps(binding)
+
+
+@pytest.mark.parametrize(
+    "changed_dsn",
+    [
+        "postgresql://readonly:test-key@other-db.local:5432/sales",
+        "postgresql://readonly:test-key@db.local:5433/sales",
+        "postgresql://readonly:test-key@db.local:5432/other_sales",
+    ],
+)
+def test_sql_execution_rejects_changed_database_target(
+    monkeypatch: pytest.MonkeyPatch,
+    changed_dsn: str,
+) -> None:
+    """校验后修改 host、port 或 database 必须在调用数据库驱动前被拒绝。"""
+    env = {"DATA_AGENT_SQL_DSN": "postgresql://readonly:test-key@db.local:5432/sales"}
+    service = SqlExecutionService(_config(), env=env)
+    validation = service.validate(SqlValidationRequest(sql="SELECT region FROM public.orders", source="manual_ui"))
+    assert validation["valid"] is True
+    env["DATA_AGENT_SQL_DSN"] = changed_dsn
+    calls = []
+    monkeypatch.setattr(
+        "app.gateway.modules.sql_execution.drivers.execute_postgres",
+        lambda *args: calls.append(args) or (["region"], [("华东",)]),
+    )
+
+    result = service.execute(
+        SqlExecutionRequest(
+            sql=validation["executable_sql"],
+            validation_digest=validation["validation_digest"],
+            validation=validation,
+            source="manual_ui",
+        )
+    )
+
+    assert result["ok"] is False
+    assert result["error_code"] == "SQL_BINDING_MISMATCH"
+    assert calls == []
+
+
+def test_database_binding_fingerprint_excludes_credentials() -> None:
+    """同一数据库目标轮换凭据不应改变绑定，绑定摘要不持有凭据。"""
+    config = _config()
+    first = resolve_data_source_binding(config, env={"DATA_AGENT_SQL_DSN": "postgresql://first:first-key@db.local:5432/sales"})
+    rotated = resolve_data_source_binding(config, env={"DATA_AGENT_SQL_DSN": "postgresql://rotated:rotated-key@db.local:5432/sales"})
+
+    assert first == rotated
+    assert "first" not in json.dumps(first)
+    assert "rotated" not in json.dumps(rotated)
+
+
+def test_manual_sql_execution_still_requires_execution_dsn() -> None:
+    """显式空环境不能回退到进程 DSN，也不能放行没有执行目标的校验。"""
+    validation = SqlExecutionService(_config(), env={}).validate(
+        SqlValidationRequest(sql="SELECT region FROM public.orders", source="manual_ui")
+    )
+
+    assert validation["valid"] is False
+    assert validation["error_code"] == "SQL_BINDING_MISMATCH"
 
 
 def test_sql_execution_service_validates_and_returns_json_safe_rows(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,7 +174,7 @@ def test_sql_execution_service_validates_and_returns_json_safe_rows(monkeypatch:
         SqlValidationRequest(
             sql="SELECT orders.region FROM public.orders",
             binding=_binding(config),
-            snapshot_id="snapshot-1",
+            flow_id="flow-1",
         )
     )
     monkeypatch.setattr(
@@ -130,7 +225,7 @@ def test_sql_execution_service_supports_manual_ui_without_retrieval_registry(mon
 
     assert validation["valid"] is True
     assert validation["source"] == "manual_ui"
-    assert validation["snapshot_id"] is None
+    assert validation["flow_id"] is None
     assert result["ok"] is True
     assert result["rows"] == [{"region": "华东"}]
 
@@ -155,7 +250,7 @@ def test_subagent_no_longer_requires_retrieval_registry() -> None:
         SqlValidationRequest(
             sql="SELECT orders.unknown_column FROM public.orders",
             binding=_binding(config),
-            snapshot_id="snapshot-1",
+            flow_id="flow-1",
         )
     )
 
@@ -171,7 +266,7 @@ def test_sql_execution_service_rejects_cross_source_validation() -> None:
         SqlValidationRequest(
             sql="SELECT orders.region FROM public.orders",
             binding=_binding(config),
-            snapshot_id="snapshot-1",
+            flow_id="flow-1",
         )
     )
 
@@ -225,7 +320,7 @@ def test_sql_execution_service_returns_repairable_database_error(monkeypatch: py
         SqlValidationRequest(
             sql="SELECT orders.missing_region FROM public.orders",
             binding=_binding(config),
-            snapshot_id="snapshot-1",
+            flow_id="flow-1",
         )
     )
     monkeypatch.setattr(
@@ -256,10 +351,6 @@ def test_sql_execution_service_preserves_mysql_primary_error(
     """MySQL 字段错误必须把驱动主错误传给前端和 SQL SubAgent。"""
     monkeypatch.setenv(
         "DATA_AGENT_SQL_DSN",
-        "mysql+pymysql://readonly:secret@db.local:3306/sales",
-    )
-    monkeypatch.setenv(
-        "TABLERAG_MCP_INDEX_DSN",
         "mysql+pymysql://readonly:secret@db.local:3306/sales",
     )
     payload = _config().model_dump(mode="python")

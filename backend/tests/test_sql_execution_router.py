@@ -24,7 +24,6 @@ def _service_ability(*, enabled: bool = True) -> dict:
         "type": "data_query",
         "version": 1,
         "enable_sql_rag": True,
-        "table_rag_config": "tablerag.yaml",
         "data_source_id": "sales-pg",
         "source_binding_mode": "same_physical_target",
         "confirmation_mode": "auto",
@@ -83,7 +82,7 @@ def test_execute_sql_returns_raw_safe_result_for_owned_thread() -> None:
             "validation_digest": "sha256:validation",
             "database_type": "postgresql",
             "binding_fingerprint": "sha256:binding",
-            "snapshot_id": None,
+            "flow_id": None,
         },
         aexecute=AsyncMock(return_value=execution),
     )

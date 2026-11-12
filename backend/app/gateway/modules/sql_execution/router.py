@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.gateway.auth_disabled import AUTH_SOURCE_INTERNAL
 from app.gateway.authz import require_permission
-from deerflow.agents.service_agent.registry import DataAgentServiceAbility, resolve_service_ability_safely
+from deerflow.agents.service_agent.registry import resolve_service_ability_safely
 from deerflow.config.agents_config import load_agent_config
 
 from .contracts import (
@@ -69,7 +69,9 @@ async def _load_sql_config(agent_name: str, user_id: str):
         # 手动 SQL 路由必须把失效的 service_ability 配置转换成稳定的
         # 客户端权限错误，不能让配置错误冒泡为 500。
         raise HTTPException(status_code=403, detail="Agent does not enable data_query SQL execution") from exc
-    if not isinstance(ability, DataAgentServiceAbility):
+    # 内置实现和扩展包实现都通过公开能力合同暴露 name/config；不能按类身份判断，
+    # 否则安装独立扩展包后手动 SQL 路由会错误地拒绝已启用的 DataAgent。
+    if ability is None or getattr(ability, "name", None) != "data_query":
         raise HTTPException(status_code=403, detail="Agent does not enable data_query SQL execution")
     config = ability.config
     if not config.sql_execution.enabled:

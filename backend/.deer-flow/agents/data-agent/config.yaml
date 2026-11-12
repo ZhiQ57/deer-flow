@@ -18,7 +18,6 @@ tool_groups:
 
 # Skill 列表
 skills:
-  - table-rag-agent
   - data-analysis
   - chart-visualization
 
@@ -28,7 +27,6 @@ service_ability:
   type: data_query
   version: 1
   enable_sql_rag: true
-  table_rag_config: tablerag.yaml
   data_source_id: text2sql-mysql-local
   source_binding_mode: logical_data_source
   confirmation_mode: always

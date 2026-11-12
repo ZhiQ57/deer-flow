@@ -6,7 +6,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-from deerflow.agents.service_agent.registry import DataAgentServiceAbility, resolve_service_ability_safely
+from deerflow.agents.service_agent.registry import resolve_service_ability_safely
 from deerflow.config.agents_config import load_agent_config
 from deerflow.runtime.secret_context import SECRETS_CONTEXT_KEY, extract_request_secrets
 
@@ -53,7 +53,8 @@ def _load_run_sql_binding(
     if agent_config is None:
         return None
     ability = resolve_service_ability_safely(agent_config.service_ability)
-    if not isinstance(ability, DataAgentServiceAbility) or not ability.config.sql_execution.enabled:
+    sql_execution = getattr(getattr(ability, "config", None), "sql_execution", None)
+    if getattr(ability, "name", None) != "data_query" or sql_execution is None or not sql_execution.enabled:
         return None
     binding = resolve_data_source_binding(ability.config, secrets=secrets)
     return binding, ability.config.sql_execution.dsn_env

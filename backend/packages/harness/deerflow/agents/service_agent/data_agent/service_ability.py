@@ -38,7 +38,7 @@ class DataAgentServiceAbility:
             tools: DeerFlow 已加载的基础、MCP 和社区工具。
 
         Returns:
-            移除旧 TableRAG 多工具合同后的工具列表。
+            保留唯一的 sqlrag_retrieve 和其他可用工具。
 
         Raises:
             RuntimeError: 名称严格等于 ``sqlrag_retrieve`` 的 MCP 工具不是唯一一个。
@@ -47,20 +47,6 @@ class DataAgentServiceAbility:
 
         # TODO: 删除
         SQLRAG_RETRIEVE_TOOL_NAME = "sqlrag_retrieve"
-        # TODO: 删除
-        _LEGACY_SQLRAG_TOOL_NAMES = (
-            "tablerag_retrieve",
-            "tablerag_raw_retrieve",
-            "tablerag_search_evidences",
-            "tablerag_search_tables",
-            "tablerag_search_columns",
-            "tablerag_search_values",
-            "tablerag_expand_join_graph",
-            "tablerag_validate_index",
-            "tablerag_initialize_indexes",
-            "tablerag_sync_field_values",
-        )
-
         filtered: list[BaseTool] = []
         sqlrag_count = 0
         for tool in tools:
@@ -71,11 +57,11 @@ class DataAgentServiceAbility:
                 sqlrag_count += 1
                 filtered.append(tool)
                 continue
-            if tool.name.endswith(f"_{SQLRAG_RETRIEVE_TOOL_NAME}") or any(tool.name == legacy or tool.name.endswith(f"_{legacy}") for legacy in _LEGACY_SQLRAG_TOOL_NAMES):
+            if tool.name.endswith(f"_{SQLRAG_RETRIEVE_TOOL_NAME}"):
                 continue
             filtered.append(tool)
         if sqlrag_count == 0:
-            raise RuntimeError("DataAgent requires the exact MCP tool name 'sqlrag_retrieve'. Set mcpServers.tablerag.tool_name_prefix=false and refresh the MCP tool cache.")
+            raise RuntimeError("DataAgent requires the exact MCP tool name 'sqlrag_retrieve'. Set tool_name_prefix=false for the MCP server exposing this tool and refresh the MCP tool cache.")
         if sqlrag_count > 1:
             raise RuntimeError("DataAgent requires exactly one MCP tool named 'sqlrag_retrieve'. Disable duplicate unprefixed MCP servers before building the agent.")
         return filtered

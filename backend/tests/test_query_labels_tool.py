@@ -55,7 +55,7 @@ def test_publish_query_labels_tool_exposes_structured_schema() -> None:
     assert publish_query_labels_tool.name == "publish_query_labels"
     assert publish_query_labels_tool.return_direct is False
     assert schema["required"] == ["intent", "labels"]
-    assert set(schema["properties"]) == {"intent", "labels", "summary", "ambiguities"}
+    assert set(schema["properties"]) == {"intent", "labels", "summary", "approval_required"}
     label_schema = schema["$defs"]["QueryLabelInput"]
     assert label_schema["required"] == ["label", "value", "source"]
     assert label_schema["properties"]["source"]["enum"] == ["user", "database", "derived"]
@@ -138,26 +138,19 @@ def test_query_labels_middleware_runs_in_real_agent_graph_and_continues(monkeypa
 
     placeholder.assert_not_called()
     custom_events = [chunk for mode, chunk in events if mode == "custom"]
-    assert custom_events == [
-        {
-            "type": "data_query_labels",
-            "labels": {
-                "intent": "ranking",
-                "summary": "查询成交总额排名",
-                "labels": [
-                    {
-                        "label": "指标",
-                        "value": "成交总额",
-                        "source": "user",
-                    }
-                ],
-            },
-        }
-    ]
+    assert len(custom_events) == 1
+    labels_event = custom_events[0]
+    assert labels_event["type"] == "data_query_labels"
+    labels = labels_event["labels"]
+    assert labels["intent"] == "ranking"
+    assert labels["summary"] == "查询成交总额排名"
+    assert labels["labels"] == [{"label": "指标", "value": "成交总额", "source": "user"}]
+    assert labels["evidence"] == []
+    assert labels["approval"]["required"] is False
+    assert labels["approval"]["flow_id"]
 
     final_state = [chunk for mode, chunk in events if mode == "values"][-1]
-    assert final_state["data_query_labels"] == custom_events[0]["labels"]
     assert final_state["messages"][-1].content == "标签已展示，继续完成最终回答。"
     tool_messages = [message for message in final_state["messages"] if isinstance(message, ToolMessage)]
     assert len(tool_messages) == 1
-    assert tool_messages[0].artifact == final_state["data_query_labels"]
+    assert tool_messages[0].artifact == labels

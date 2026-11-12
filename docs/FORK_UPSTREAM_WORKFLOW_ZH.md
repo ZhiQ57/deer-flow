@@ -28,7 +28,7 @@ fix/*          单个修复分支，从 dev 创建
 
 - 不在 `main` 上做二次开发。
 - `main` 只负责同步 `upstream/main`。
-- `dev` 保存 DataAgent、TableRAG、业务定制等二次开发代码。
+- `dev` 保存 DataAgent、SQLRAG 接入、业务定制等二次开发代码。
 - 每个新需求从最新 `dev` 新建功能分支，完成后合并回 `dev`。
 
 ## 3. 同步 DeerFlow 原生仓库更新
@@ -106,10 +106,11 @@ cd D:\A-PythonWork\AOpenGithub\deer-flow\backend
 uv run pytest tests/service_agent/test-data-agent/test_data_agent_config.py -q
 ```
 
-TableRAG MCP 导入验证：
+DataAgent 扩展包导入验证：
 
 ```powershell
-D:\A-PythonWork\AOpenGithub\deer-flow\backend\.venv\Scripts\python.exe -m table_rag.mcp --help
+$env:PYTHONPATH = "backend;backend/packages/extensions"
+D:\A-PythonWork\AOpenGithub\deer-flow\backend\.venv\Scripts\python.exe -c "import data_agent"
 ```
 
 前端路由或页面改动：

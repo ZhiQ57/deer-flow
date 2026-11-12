@@ -290,10 +290,9 @@ that behavior:
 ```json
 {
   "mcpServers": {
-    "tablerag": {
-      "type": "stdio",
-      "command": "python",
-      "args": ["-m", "table_rag.mcp", "--transport", "stdio"],
+    "sqlrag": {
+      "type": "http",
+      "url": "https://sqlrag.example.com/mcp",
       "tool_name_prefix": false
     }
   }

@@ -216,7 +216,7 @@ DataAgent Graph 开始
 └─ DataAgent Lead 模型调用
    │
    ├─ 工具：sqlrag_retrieve
-   │  └─ TableRAG MCP
+   │  └─ 外部 SQLRAG MCP
    │     ├─ hybrid-search
    │     ├─ search-evidences
    │     ├─ search-tables
@@ -224,7 +224,7 @@ DataAgent Graph 开始
    │     ├─ search-values
    │     └─ expand-join-graph
    │
-   ├─ DataAgent Lead 直接读取 sqltable-rag MCP 的 ToolMessage
+   ├─ DataAgent Lead 直接读取 SQLRAG MCP 的 ToolMessage
    │  └─ 基于返回的表、字段、业务口径和 Join Graph 继续推理
    │
    ├─ DataAgent Lead 再次推理业务口径
@@ -253,7 +253,7 @@ DataAgent Graph 开始
 
 ```text
 Run A：用户问题
-└─ TableRAG → publish_query_labels → ask_intent_approval → awaiting_confirmation → END
+└─ SQLRAG → publish_query_labels → ask_intent_approval → awaiting_confirmation → END
    └─ 前端将同一 snapshot 的标签与审批请求合并为一张查询意图卡
 
 Run B：用户提交审核结果

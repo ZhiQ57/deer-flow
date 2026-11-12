@@ -41,7 +41,7 @@
 | 系统 Agent 管理 | 尚无完整的系统定义提供器、逐用户许可和统一运行准入；管理员接口主要管理账号角色与禁用 | 需要新增通用管理能力，不为 DataAgent 单独增加一套账号角色 |
 | 用户配置 | 现有私人 Agent 接口允许模型、工具组、MCP、子代理等设置 | “私人 Agent 仅改提示词”是目标限制，需要服务端落实，不是当前已有行为 |
 | 前端 | Agent 类型缺少系统来源、只读状态等信息，卡片默认提供设置和删除 | 需要通用元数据和操作限制；保留现有 Agent 页面和聊天入口 |
-| 扩展注册 | 已能贡献工具、中间件、业务路由和服务，尚无本方案所需的完整系统定义与装配器契约 | 独立包不能仅靠安装就接管标准执行路径 |
+| 扩展注册 | 已能贡献工具、中间件、业务路由、服务、业务能力（`service_ability`）和业务状态合并，尚无本方案所需的完整系统定义与装配器契约 | 安装并启用后可按 `service_ability` 接管 DataAgent 的业务工具、中间件和状态；提示词与完整装配仍未接管 |
 
 代码依据：[配置路径](../harness/deerflow/config/paths.py#L272)、[旧目录更新保护](../../app/gateway/routers/agents.py#L573)、[管理员接口](../../app/gateway/routers/admin_users.py#L36)、[前端 Agent 类型](../../../frontend/src/core/agents/types.ts#L24)。
 
@@ -256,7 +256,7 @@ DataAgent 可在包内管理记忆开关、模式、注入方式、读写策略�
 - 仅隐藏模型可见工具、编写提示词或设置 skill 元数据，都不能替代实际执行检查。
 - 子代理会重新装配工具，必须继承真实用户、Agent 标识和工具上限，不能重新获得父代理已排除的业务能力。
 - 保留官方 `allowed_subagents`、Sandbox 和 HITL 机制，以及既有 MCP 外部能力接入方式。
-- SQL/RAG、业务子代理、标签、意图确认、SQL 服务和业务状态放入扩展包。业务状态应使用扩展作用域及版本约定，不继续向默认线程状态和上下文硬编码 SQL 专用字段。
+- SQL/RAG、业务子代理、标签、意图确认、SQL 服务和业务状态放入扩展包。业务状态使用扩展作用域及版本约定，不继续向默认线程状态和上下文硬编码 SQL 专用字段。当前源码迁移阶段仍保留原 harness 实现，待测试通过后再清理。
 - 现有手动 SQL 入口保持兼容，其实现可以迁入业务包或由适配层转发，但必须复用统一准入、线程绑定和执行授权。
 - DSN、schema、执行预算等仍由运维配置。普通用户不能通过创建、导入、复制 Agent 或提交上下文获得这些配置和系统能力。
 
@@ -266,17 +266,18 @@ DataAgent 可在包内管理记忆开关、模式、注入方式、读写策略�
 
 本项目采用 `backend/packages/extensions/<业务包>/` 作为开发源码目录，不将业务实现放入 `backend/packages/harness/deerflow/`。这是项目约定，不是官方自动扫描的目录。
 
-以下为 DataAgent 目标布局，当前尚未形成该可安装包：
+以下为 DataAgent 当前布局，源码迁移已完成，`service_ability` 选择与业务状态合并已接入宿主运行路径；提示词、Journal、Token 聚合和 SQL 快照校验仍待接入：
 
 ```text
-backend/packages/extensions/data-agent/
+backend/packages/extensions/data_agent/
 ├── prompts/     # 业务提示词
 ├── middlewares/ # 业务中间件
-├── memory/      # 业务记忆自定义实现
-├── subagents/   # 业务子代理定义
+├── service/     # 业务配置、注册表、状态与 SQL 快照协议
+├── integration/ # 原内嵌于官方模块的行为适配器
 ├── tools/       # 业务工具定义
-├── ...          # 业务其他相关包
-└── extension.py # 扩展注册入口
+├── models/      # 业务模型适配
+├── extension.py # 扩展注册入口
+└── MIGRATION.md # 源到目标清单及宿主接入边界
 ```
 
 每个业务包有独立的 Python 包名和构建配置，可以先在同一仓库维护，以后单独发布。目录中放置源码不等于已经安装，也不等于宿主已支持新的装配器契约。
@@ -311,6 +312,18 @@ make extension-upgrade SOURCE="<开发包绝对路径>"
 | DataAgent 包 | 业务定义、装配、提示词、中间件、记忆策略、工具、子代理和 SQL | 独立维护业务逻辑，不复制官方执行引擎 |
 
 ## 迁移与验收
+
+### 当前迁移状态
+
+源码迁移已完成，详见 [data_agent/MIGRATION.md](data_agent/MIGRATION.md)：
+
+- harness 中 35 个本地差异已全部建立源到目标映射；17 个新增文件迁入本包，18 个修改文件的业务差异抽取为 `integration/` 显式适配器。
+- 本包 38 个模块已使用官方最新提交 `2dc68b242` 的干净快照验证可导入。
+- `table_rag` 废弃依赖已删除；`sqlrag_retrieve` 外部 MCP 接口保留。
+- 扩展契约新增通用 `service_ability` 贡献点。安装并启用本包后，`agent_name=data-agent` 的装配会解析到扩展实现，工具过滤、业务中间件和业务状态合并均走 `data_agent.*`；harness 原实现仅作为未安装时的回退。
+- 已用真实 `_make_lead_agent` 装配和 LangGraph 图执行验证 `publish_query_labels` 被扩展中间件拦截（`test_data_agent_extension.py`）。
+- 提示词构造、Journal、Token 聚合、SQL 快照校验器、系统 Agent 授权与记忆服务注入仍未接入生产路径。
+- harness 原业务文件按用户要求保留，待用户完成测试后再决定删除或恢复。
 
 ### 迁移顺序
 

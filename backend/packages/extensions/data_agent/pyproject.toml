@@ -1,0 +1,47 @@
+[project]
+name = "deerflow-data-agent"
+version = "0.1.0"
+description = "DataAgent business components and staged DeerFlow integration adapters"
+requires-python = ">=3.12"
+dependencies = [
+    "deerflow-harness>=2.3.0.dev0,<2.4",
+    "deerflow-extension-api>=0.2.11,<0.3",
+]
+
+[project.entry-points."deerflow.extensions"]
+data-agent = "data_agent.extension:install"
+
+[project.optional-dependencies]
+dev = ["pytest>=9,<10", "ruff>=0.14,<1"]
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = [
+    "data_agent",
+    "data_agent.integration",
+    "data_agent.middlewares",
+    "data_agent.models",
+    "data_agent.prompts",
+    "data_agent.service",
+    "data_agent.service.data_query",
+    "data_agent.tools",
+]
+
+[tool.setuptools.package-dir]
+data_agent = "."
+
+[tool.setuptools.package-data]
+data_agent = ["deerflow-extension.json"]
+
+[tool.ruff]
+line-length = 240
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["data_agent"]

@@ -742,7 +742,6 @@ def test_make_lead_agent_wires_data_query_ability_and_server_allowlist(monkeypat
             "type": "data_query",
             "version": 1,
             "enable_sql_rag": True,
-            "table_rag_config": "tablerag.yaml",
             "data_source_id": "text2sql-mysql-local",
             "source_binding_mode": "logical_data_source",
             "confirmation_mode": "on_ambiguity",
@@ -762,7 +761,7 @@ def test_make_lead_agent_wires_data_query_ability_and_server_allowlist(monkeypat
 
     @tool("sqlrag_retrieve")
     def sqlrag_retrieve() -> str:
-        """返回测试用 TableRAG 结果。"""
+        """返回测试用 SQLRAG 结果。"""
         return "{}"
 
     get_available_tools = MagicMock(return_value=[tag_mcp_tool(sqlrag_retrieve)])

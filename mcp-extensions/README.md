@@ -1,18 +1,18 @@
 # DeerFlow MCP Extensions
 
 `mcp-extensions` 是 DeerFlow 的外部 MCP Server 工作区。这里的服务独立于
-Gateway 和 AgentLoop，数据库连接、SQL 执行、TableRAG 配置以及服务启动参数都
-放在对应扩展目录中。
+Gateway 和 AgentLoop，数据库连接、SQL 执行以及服务启动参数都放在对应扩展目录中。
 
 当前扩展：
 
 - `sql-execute`：接收一个 SQL 字符串，执行只读查询并返回 `columns`、原始
   `rows`、行数和截断状态。
-- `sqltable-rag`：TableRAG MCP 的独立启动包装，开发阶段可单独启动，部署阶段
-  可作为 Compose 服务运行。
 - `vssag`：知识库虚拟目录及文档检索 MCP，使用独立 Python 环境；当前由
   DeerFlow 按需自动启动私有 stdio 子进程，不提供 HTTP 端口。接入步骤见
   [VSSAG 指南](../docs/guide/vssag-mcp.md)。
+
+SQLRAG 检索以外部 HTTP MCP 服务提供，接口为工具 `sqlrag_retrieve`；仓库不再
+包含本地实现或启动包装。
 
 ## 开发阶段手动启动
 

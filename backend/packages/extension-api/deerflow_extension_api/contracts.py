@@ -183,6 +183,31 @@ class ExtensionService(Protocol):
         return None
 
 
+class ServiceAbilityContribution(Protocol):
+    """One business capability that a system Agent can select by name.
+
+    The host resolves the contribution named by an Agent definition and uses it
+    for tool filtering, business middleware and business state merging. The
+    config and adapter types stay ``Any`` so this package does not depend on the
+    harness or Pydantic. An implementation may also expose ``state_names`` when
+    its persisted business-state name differs from its selection name.
+    """
+
+    name: str
+
+    def build(self, raw_config: Mapping[str, Any]) -> Any:
+        """Validate ``raw_config`` and return an adapter with the harness contract."""
+        ...
+
+    def merge_state(
+        self,
+        current: Mapping[str, Any] | None,
+        incoming: Mapping[str, Any],
+    ) -> Mapping[str, Any] | None:
+        """Merge one business state update; return None to reject it."""
+        ...
+
+
 # --- Registration surface ---------------------------------------------------
 
 
@@ -227,6 +252,14 @@ class ExtensionRegistry(Protocol):
 
     def service(self, service: ExtensionService) -> None:
         return None
+
+    def service_ability(self, contribution: ServiceAbilityContribution) -> bool:
+        """Register a business capability selectable by an Agent definition.
+
+        Return False when the host does not support this contribution point, so
+        an extension can fail loudly instead of silently losing its runtime.
+        """
+        return False
 
     def routers(self, routers: Sequence[Any]) -> None:
         """Register HTTP routers constructed eagerly during extension install.

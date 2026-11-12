@@ -50,10 +50,9 @@ services:
       CI: "true"
       DEER_FLOW_PROJECT_ROOT: /app
       DEER_FLOW_HOME: /app/backend/.deer-flow
-      # MCP stdio 配置中的 $DEER_FLOW_EXECUTE / $TABLERAG_CONFIG
-      # 必须解析为容器内路径，不能继承 Windows/Linux 宿主机路径。
+      # MCP stdio 配置中的 $DEER_FLOW_EXECUTE 必须解析为容器内路径，
+      # 不能继承 Windows/Linux 宿主机路径。
       DEER_FLOW_EXECUTE: /app/backend/.venv/bin/python
-      TABLERAG_CONFIG: /app/project/tablerag.yaml
       # 源码映射部署使用阶段配置文件；Linux 服务器默认选择测试配置，
       # 可通过 .env 的 DEER_FLOW_CONFIG_FILE 切换为 config.prod.yaml。
       DEER_FLOW_CONFIG_PATH: /app/project/${DEER_FLOW_CONFIG_FILE:-config.test.yaml}
@@ -72,10 +71,8 @@ services:
       DEER_FLOW_CHANNELS_LANGGRAPH_URL: http://127.0.0.1:8001/api
       DEER_FLOW_CHANNELS_GATEWAY_URL: http://127.0.0.1:8001
       SQL_EXECUTE_MCP_URL: ${SQL_EXECUTE_MCP_URL:-http://127.0.0.1:8003/mcp}
-      SQLTABLE_RAG_MCP_URL: ${SQLTABLE_RAG_MCP_URL:-http://127.0.0.1:8004/mcp}
       DATA_AGENT_MYSQL_DSN: ${DATA_AGENT_MYSQL_DSN:-}
       DATA_AGENT_POSTGRES_DSN: ${DATA_AGENT_POSTGRES_DSN:-}
-      TABLERAG_MCP_INDEX_DSN: ${TABLERAG_MCP_INDEX_DSN:-}
       DEER_FLOW_INTERNAL_AUTH_TOKEN: ${DEER_FLOW_INTERNAL_AUTH_TOKEN:-}
       # AioSandboxProvider + DooD 时，Docker daemon 需要看到宿主机上的
       # 运行时目录；LocalSandboxProvider 不依赖这两个变量。
@@ -93,8 +90,6 @@ services:
     depends_on:
       sql-execute:
         condition: service_healthy
-      sqltable-rag:
-        condition: service_healthy
     restart: unless-stopped
 
   sql-execute:
@@ -110,28 +105,6 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8003), 2).close()"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-
-  sqltable-rag:
-    build:
-      context: ../
-      dockerfile: mcp-extensions/sqltable-rag/Dockerfile
-    container_name: deer-flow-source-sqltable-rag
-    volumes:
-      - ../tablerag.yaml:/app/tablerag.yaml:ro
-    environment:
-      SQLTABLE_RAG_CONFIG_PATH: /app/mcp-extensions/sqltable-rag/config.yaml
-      TABLERAG_MCP_CONFIG: /app/tablerag.yaml
-      TABLERAG_MCP_INDEX_DSN: ${TABLERAG_MCP_INDEX_DSN:-}
-      TABLERAG_MCP_TRANSPORT: streamable-http
-      TABLERAG_MCP_HOST: 0.0.0.0
-      TABLERAG_MCP_PORT: 8004
-    network_mode: host
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8004), 2).close()"]
       interval: 10s
       timeout: 5s
       retries: 12

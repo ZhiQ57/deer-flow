@@ -1932,20 +1932,20 @@ async def test_stdio_server_can_expose_exact_unprefixed_tool_name():
     extensions_config = ExtensionsConfig.model_validate(
         {
             "mcpServers": {
-                "tablerag": {
+                "sqlrag": {
                     "type": "stdio",
                     "command": "python",
-                    "args": ["-m", "table_rag.mcp"],
+                    "args": ["-m", "sqlrag.mcp"],
                     "tool_name_prefix": False,
                 }
             }
         }
     )
     servers_config = {
-        "tablerag": {
+        "sqlrag": {
             "transport": "stdio",
             "command": "python",
-            "args": ["-m", "table_rag.mcp"],
+            "args": ["-m", "sqlrag.mcp"],
         }
     }
 

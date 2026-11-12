@@ -1,4 +1,4 @@
-"""Gateway DataAgent TableRAG 与 SQL 执行数据源绑定。"""
+"""Gateway DataAgent SQL 执行数据源绑定。"""
 
 # ADD: DataAgent 正式查询闭环新增，服务端解析连接目标并只保存无密钥 fingerprint。
 from __future__ import annotations
@@ -53,36 +53,22 @@ def resolve_execution_dsn(
     return dsn.strip()
 
 
-def _read_retrieval_dsn(env: Mapping[str, str]) -> str:
-    """读取 TableRAG MCP 索引库 DSN。"""
-    for name in ("TABLERAG_MCP_INDEX_DSN", "TABLERAG_INDEX_DSN"):
-        value = env.get(name)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    raise ValueError("TableRAG 索引库 DSN Secret 缺失。")
-
-
-# ADD: 构造 DataSourceBindingV1；默认强制同物理目标，显式逻辑绑定允许索引库与业务库分离。
 def resolve_data_source_binding(
     config: DataQueryServiceAbilityConfig,
     *,
     env: Mapping[str, str] | None = None,
     secrets: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """解析并校验 DataAgent 单数据源绑定。"""
-    resolved_env = env or os.environ
+    """绑定当前 SQL 执行目标；外部检索服务自行管理其索引与连接。"""
+    resolved_env = env if env is not None else os.environ
     execution_fingerprint = _target_fingerprint(resolve_execution_dsn(config, resolved_env, secrets))
-    retrieval_fingerprint = _target_fingerprint(_read_retrieval_dsn(resolved_env))
-    if config.source_binding_mode == "same_physical_target" and execution_fingerprint != retrieval_fingerprint:
-        raise ValueError("TableRAG 检索库与 SQL 执行库不是同一数据源。")
-    binding_fingerprint = f"sha256:{sha256(f'{config.data_source_id}\n{config.source_binding_mode}\n{retrieval_fingerprint}\n{execution_fingerprint}'.encode()).hexdigest()}"
+    binding_identity = f"{config.data_source_id}\n{config.source_binding_mode}\n{execution_fingerprint}"
+    binding_fingerprint = f"sha256:{sha256(binding_identity.encode()).hexdigest()}"
     return {
         "version": 1,
         "data_source_id": config.data_source_id,
         "database_type": config.sql_execution.database_type,
         "source_binding_mode": config.source_binding_mode,
-        "table_rag_config_ref": config.table_rag_config,
-        "retrieval_target_fingerprint": retrieval_fingerprint,
         "execution_target_fingerprint": execution_fingerprint,
         "binding_fingerprint": binding_fingerprint,
         "allowed_schemas": list(config.sql_execution.allowed_schemas),

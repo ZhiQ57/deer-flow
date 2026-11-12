@@ -672,7 +672,7 @@ class TestAgentsAPI:
             json=package,
         )
         assert imported.status_code == 201
-        assert imported.json() == {**payload, "name": "research-lead-copy", "knowledge_scope": None}
+        assert imported.json() == {**payload, "name": "research-lead-copy", "knowledge_scope": None, "service_ability": None}
 
     def test_agent_package_excludes_runtime_state_and_operator_github_binding(self, agent_client, tmp_path):
         assert agent_client.post("/api/agents", json={"name": "portable", "soul": "Portable soul"}).status_code == 201
@@ -902,7 +902,6 @@ class TestAgentsAPI:
                     "type": "data_query",
                     "version": 1,
                     "enable_sql_rag": True,
-                    "table_rag_config": "tabelrag.yaml",
                     "data_source_id": "text2sql-mysql-local",
                     "source_binding_mode": "logical_data_source",
                     "confirmation_mode": "on_ambiguity",
@@ -1258,18 +1257,21 @@ class TestAgentsAPIErrorDetail:
 
         assert response.status_code == 500
         assert response.json() == {"detail": "Failed to list agents"}
-        assert str(agents_root) in caplog.text
+        assert str(agents_root) in caplog.text.replace("\\\\", "\\")
 
     def test_create_agent_os_error_returns_fixed_500(self, agent_client, tmp_path, caplog):
+        from deerflow.persistence.agents.file import FileAgentStore
+
         agents_root = self._user_dir(tmp_path) / "agents"
         agents_root.parent.mkdir(parents=True)
-        agents_root.write_text("not a directory", encoding="utf-8")
+        denied = NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(agents_root))
 
-        response = agent_client.post("/api/agents", json={"name": "fresh", "soul": "x"})
+        with patch.object(FileAgentStore, "create", side_effect=denied):
+            response = agent_client.post("/api/agents", json={"name": "fresh", "soul": "x"})
 
         assert response.status_code == 500
         assert response.json() == {"detail": "Failed to create agent"}
-        assert str(agents_root) in caplog.text
+        assert str(agents_root) in caplog.text.replace("\\\\", "\\")
 
     def test_delete_agent_os_error_returns_fixed_500(self, agent_client, tmp_path, caplog):
         from deerflow.persistence.agents.file import FileAgentStore
@@ -1283,7 +1285,7 @@ class TestAgentsAPIErrorDetail:
 
         assert response.status_code == 500
         assert response.json() == {"detail": "Failed to delete agent"}
-        assert str(agent_dir) in caplog.text
+        assert str(agent_dir) in caplog.text.replace("\\\\", "\\")
 
     @pytest.mark.parametrize(
         ("method", "kwargs", "detail"),
@@ -1300,7 +1302,7 @@ class TestAgentsAPIErrorDetail:
 
         assert response.status_code == 500
         assert response.json() == {"detail": detail}
-        assert str(user_md) in caplog.text
+        assert str(user_md) in caplog.text.replace("\\\\", "\\")
 
 
 class TestAgentsApiDisabled:

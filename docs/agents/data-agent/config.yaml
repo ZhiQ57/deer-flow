@@ -1,5 +1,5 @@
 name: data-agent
-description: 面向 Text2SQL / NL2SQL 的专业数据分析智能体，优先通过 TableRAG MCP 检索业务口径、候选表字段、字段值和 Join Graph 后再生成 SQL。
+description: 面向 Text2SQL / NL2SQL 的专业数据分析智能体，优先通过外部 SQLRAG MCP 检索业务口径、候选表字段、字段值和 Join Graph 后再生成 SQL。
 model: Qwen3.6-plus
 tool_groups:
   - file:read
@@ -8,7 +8,6 @@ allowed_subagents:
   - bash
   - sql-subagent
 skills:
-  - table-rag-agent
   - data-analysis
   - chart-visualization
 # 手动 SQL 执行按钮仍通过 Gateway 路由执行；模型和子代理执行 SQL
@@ -17,7 +16,6 @@ service_ability:
   type: data_query
   version: 1
   enable_sql_rag: true
-  table_rag_config: tablerag.yaml
   data_source_id: text2sql-mysql-local
   source_binding_mode: logical_data_source
   confirmation_mode: always

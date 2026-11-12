@@ -20,6 +20,7 @@ from deerflow_extension_api import (
     ExtensionData,
     ExtensionService,
     MiddlewareContributor,
+    ServiceAbilityContribution,
     SystemModelCallObserver,
     TaskLifecycleContributor,
 )
@@ -54,6 +55,7 @@ class LoadedExtensions:
     # earlier and has to make the same test itself.
     context_compaction_observers: tuple[tuple[str, ContextCompactionObserver], ...] = ()
     services: tuple[tuple[str, ExtensionService], ...] = ()
+    service_abilities: tuple[tuple[str, ServiceAbilityContribution], ...] = ()
     routers: tuple[tuple[str, Any], ...] = ()
     plugins: tuple[tuple[str, PluginContribution], ...] = ()
     knowledge_providers: tuple[tuple[str, tuple[str, Any]], ...] = ()
@@ -84,6 +86,7 @@ class ExtensionRegistry(ExtensionRegistryContract):
         self._agent_assembly_observers: list[_Entry] = []
         self._context_compaction_observers: list[_Entry] = []
         self._services: list[_Entry] = []
+        self._service_abilities: list[_Entry] = []
         self._routers: list[_Entry] = []
         self._plugins: list[_Entry] = []
         self._knowledge_providers: list[_Entry] = []
@@ -180,6 +183,17 @@ class ExtensionRegistry(ExtensionRegistryContract):
             service = ModelInvocationService(service, self._model_access)
         self._services.append((self._source(), service))
 
+    def service_ability(self, contribution: ServiceAbilityContribution) -> bool:
+        name = getattr(contribution, "name", None)
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
+            raise ValueError("Service abilities require a stable lowercase name")
+        if not callable(getattr(contribution, "build", None)):
+            raise ValueError("Service abilities require a callable build()")
+        if any(existing == name for _, existing in self._service_abilities):
+            raise ValueError(f"Duplicate service ability name: {name}")
+        self._service_abilities.append((self._source(), contribution))
+        return True
+
     def routers(self, routers: Sequence[Any]) -> None:
         source = self._source()
         self._routers.extend((source, router) for router in routers)
@@ -204,6 +218,7 @@ class ExtensionRegistry(ExtensionRegistryContract):
             self._agent_assembly_observers,
             self._context_compaction_observers,
             self._services,
+            self._service_abilities,
             self._routers,
             self._plugins,
             self._knowledge_providers,
@@ -219,6 +234,7 @@ class ExtensionRegistry(ExtensionRegistryContract):
             len(self._agent_assembly_observers),
             len(self._context_compaction_observers),
             len(self._services),
+            len(self._service_abilities),
             len(self._routers),
             len(self._plugins),
             len(self._knowledge_providers),
@@ -239,6 +255,7 @@ class ExtensionRegistry(ExtensionRegistryContract):
                 self._agent_assembly_observers,
                 self._context_compaction_observers,
                 self._services,
+                self._service_abilities,
                 self._routers,
                 self._plugins,
                 self._knowledge_providers,
@@ -257,6 +274,7 @@ class ExtensionRegistry(ExtensionRegistryContract):
             agent_assembly_observers=tuple(self._agent_assembly_observers),
             context_compaction_observers=tuple(self._context_compaction_observers),
             services=tuple(self._services),
+            service_abilities=tuple(self._service_abilities),
             routers=tuple(self._routers),
             plugins=tuple(self._plugins),
             knowledge_providers=tuple(self._knowledge_providers),

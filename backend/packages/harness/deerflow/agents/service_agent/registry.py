@@ -38,6 +38,24 @@ SERVICE_ABILITY_REGISTRY: dict[str, ServiceAbilitySpec] = {
 }
 
 
+def _extension_service_ability(service_name: str, *, include_state_names: bool = False) -> Any | None:
+    """Return the installed extension contribution for ``service_name``.
+
+    Extension-provided implementations take precedence over the built-in
+    registry so a migrated business package can own its runtime behavior while
+    the legacy implementation remains available as a fallback. ``include_state_names``
+    also matches the persisted business state name when it differs from the
+    Agent-facing selection name.
+    """
+    from deerflow.extensions import get_agent_build_extensions
+
+    loaded = get_agent_build_extensions()
+    matches = [contribution for _, contribution in loaded.service_abilities if getattr(contribution, "name", None) == service_name or (include_state_names and service_name in getattr(contribution, "state_names", ()))]
+    if len(matches) > 1:
+        raise ValueError(f"Duplicate service_ability contribution: {service_name}")
+    return matches[0] if matches else None
+
+
 def resolve_nested_service_ability_safely(agent_config: AgentConfig | None) -> ServiceAbilityAdapter | None:
     """只从 AgentConfig.service_ability 嵌套块解析 service ability。
 
@@ -63,6 +81,11 @@ def resolve_nested_service_ability_safely(agent_config: AgentConfig | None) -> S
         service_name = "data-agent"
     if not service_name:
         raise ValueError("AgentConfig.service_ability 缺少 service_name")
+
+    # 已安装的扩展包优先于内置业务实现，确保迁移后的 Agent 走扩展路径。
+    contribution = _extension_service_ability(service_name)
+    if contribution is not None:
+        return contribution.build(raw_service_ability)
 
     spec = SERVICE_ABILITY_REGISTRY.get(service_name)
     if spec is None:
@@ -96,6 +119,11 @@ def resolve_service_ability_safely(agent_config: AgentConfig | Mapping[str, Any]
         name = getattr(agent_config, "service_name", None)  # 对象
         # TODO 这里分为两种情况, 一种是 系统外层读取 config.yaml , 一种是 读取 service_bility 参数.
     try:
+        # 已安装的扩展包优先于内置业务实现。
+        contribution = _extension_service_ability(name)
+        if contribution is not None:
+            return contribution.build(agent_config)
+
         # 根据注册表获取智能体的能力配置
         service_ability = SERVICE_ABILITY_REGISTRY.get(name)
         if service_ability is None or agent_config is None:
@@ -138,11 +166,14 @@ def merge_service_states(
         }
         incoming.pop("clear", None)
 
-        spec = SERVICE_ABILITY_REGISTRY.get(service_name)
+        contribution = _extension_service_ability(service_name, include_state_names=True)
+        if contribution is not None:
+            merger = getattr(contribution, "merge_state", None)
+        else:
+            spec = SERVICE_ABILITY_REGISTRY.get(service_name)
+            merger = spec.state_merger if spec is not None else None
 
-        merger = spec.state_merger if spec is not None else None
-
-        merged = merger(active.get(service_name), incoming) if merger is not None else incoming
+        merged = merger(active.get(service_name), incoming) if callable(merger) else incoming
 
         if merged is None:
             continue

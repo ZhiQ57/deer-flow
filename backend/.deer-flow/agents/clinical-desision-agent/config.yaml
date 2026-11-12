@@ -16,7 +16,6 @@ tool_groups:
 
 # Skill 列表
 skills:
-  - table-rag-agent
   - data-analysis
   - chart-visualization
   - fertility-evidence-reasoning

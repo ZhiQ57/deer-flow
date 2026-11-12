@@ -27,7 +27,7 @@ cd /opt/deer-flow
 
 如果你的仓库不在 `/opt/deer-flow`，只修改上面的 `cd` 路径，并把 `.env` 中的
 `DEER_FLOW_PROJECT_ROOT`、`DEER_FLOW_HOME`、`DEER_FLOW_CONFIG_PATH`、
-`DEER_FLOW_EXECUTE` 和 `TABLERAG_CONFIG` 改成同一台 Linux 主机上的绝对路径。
+`DEER_FLOW_EXECUTE` 改成同一台 Linux 主机上的绝对路径。
 不要写 `$HOME/...` 或 `$DEER_FLOW_PROJECT_ROOT/...` 这种依赖 dotenv 插值的路径。
 Linux 测试/联调使用 `DEER_FLOW_CONFIG_PATH=/opt/deer-flow/config.test.yaml`
 和 `DEER_FLOW_CONFIG_FILE=config.test.yaml`；生产部署则成对改为

@@ -9,8 +9,8 @@ DataAgent 使用 DeerFlow 的 custom-agent 机制运行。模型和子代理的�
 - 模板：`docs/agents/data-agent/config.yaml`、`docs/agents/data-agent/SOUL.md`
 - 运行：前端智能体页把 `agent_name` 同时作为 `assistantId` 和运行时
   `context.agent_name` 发送，后端据此加载 custom-agent。
-- `sqltable-rag` 提供 `sqlrag_retrieve`，用于表、字段、业务口径、字段值和 Join
-  Graph 检索。
+- 外部 SQLRAG MCP 服务提供 `sqlrag_retrieve`，用于表、字段、业务口径、字段值和
+  Join Graph 检索；仓库不再包含本地检索实现或启动包装。
 - `sql-execute` 提供 `sql_execute`，只接收 SQL 字符串并返回真实
   `columns` / `rows`。返回的 `content` 还会包装“当前执行SQL为 / SQL结果为”
   摘要，方便 Lead-Agent 阅读。
@@ -25,10 +25,11 @@ uv run --project mcp-extensions/sql-execute python mcp-extensions/sql-execute/se
   --transport streamable-http --host 127.0.0.1 --port 8003
 ```
 
-然后在 `extensions_config.json` 启用 `sql-execute` / `sqltable-rag`，并将
-`type` 设为 `http`、`url` 指向对应 MCP `/mcp` 地址。部署时 Docker Compose 会
-启动两个独立服务；模型侧数据库 DSN 通过 MCP 服务环境变量注入，前端手动路由使用
-Gateway 同名 DSN 环境变量。
+然后在 `extensions_config.json` 启用 `sql-execute` / `sqlrag`，并将
+`type` 设为 `http`、`url` 分别指向 SQL 执行服务和外部 SQLRAG 服务的 `/mcp`
+地址。部署时 Docker Compose 会启动 SQL 执行服务；SQLRAG 由外部 HTTP MCP 服务
+提供。模型侧数据库 DSN 通过 MCP 服务环境变量注入，前端手动路由使用 Gateway
+同名 DSN 环境变量。
 
 ## Lead-Agent 与 SubAgent 限制
 
@@ -53,8 +54,7 @@ SQL SubAgent 仍通过 `tools: [sql_execute]` 控制自己的工具面。
 uv run --project mcp-extensions/sql-execute pytest `
   mcp-extensions/sql-execute/tests/test_server.py -q
 uv run --project mcp-extensions/sql-execute python -m py_compile `
-  mcp-extensions/sql-execute/server.py `
-  mcp-extensions/sqltable-rag/server.py
+  mcp-extensions/sql-execute/server.py
 ```
 
 本地单元测试不连接真实业务数据库；真实 SQL 行数据和 Lead/SubAgent 权限请在

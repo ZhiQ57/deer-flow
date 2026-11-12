@@ -113,7 +113,6 @@ class DataQueryServiceAbilityConfig(BaseModel):
     type: Literal["data_query"]  # TODO 删除
     version: Literal[1]  # TODO 删除
     enable_sql_rag: Literal[True] = True  # TODO 删除
-    table_rag_config: str = Field(min_length=1, max_length=500)  # TODO 删除
     data_source_id: str = Field(min_length=1, max_length=128)  # TODO 删除
     source_binding_mode: Literal["same_physical_target", "logical_data_source"] = "same_physical_target"  # TODO 删除
 
@@ -130,7 +129,7 @@ class DataQueryServiceAbilityConfig(BaseModel):
             raise ValueError("min_auto_confidence 不能使用布尔值。")
         return value
 
-    @field_validator("table_rag_config", "data_source_id", "sql_subagent_name")
+    @field_validator("data_source_id", "sql_subagent_name")
     @classmethod
     def _strip_required_strings(cls, value: str) -> str:
         """去除配置字符串首尾空白。"""
