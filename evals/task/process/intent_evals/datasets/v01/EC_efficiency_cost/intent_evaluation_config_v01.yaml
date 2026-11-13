@@ -28,7 +28,7 @@ metrics:
     threshold: null
 
   latency:
-    description: 从用户输入到 publish_intent_label 返回的端到端延迟
+    description: 从用户输入到 publish_intent_labels 返回的端到端延迟
     source_fields:
       - latency
     aggregation:

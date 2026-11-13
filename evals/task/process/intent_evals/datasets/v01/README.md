@@ -68,22 +68,66 @@ T08 2、T09 5。
 - 顶层字段只允许 `id`、`input`、`expected_output`、`metadata`，以及可选的
   `source_trace_id`、`source_observation_id`、`status`；业务字段不得平铺。
 - `input` 固定包含 `query`、`conversation_history`、`trace`、`user_replies`。
-- `expected_output.value` 只保留一个 `target=publish_intent_label` 的动作；
-  `mode=must_not` 时 `arguments` 为 `null`。
-- `arguments` 使用面向用户的业务标签，与对应 `metadata.task_raw_value[].value`
-  内容一致。业务对象、指标、条件与取值使用原始中文业务表达；指标 `expression`
-  描述统计口径，例如“统计患者人数，每位患者只计一次”，不得填写物理表名、列名、
-  内部编码或 SQL。JSON 键名、排序/分组等工具控制字段遵守接口结构；IVF、ICSI、
-  PGT、3PN 等业务术语与用户提供的编号、日期正常保留。Schema/值映射和 SQL
-  属于意图后阶段，数据库结果在最终业务回答呈现。硬性规则见
-  [evals/AGENTS.md §4.3.1](../../../../../AGENTS.md#431-意图标签必须使用用户业务语言硬性规则)。
-- 本次业务表达修订记为 `metadata.annotation_revision=business-language-r01`。
-  已纠正的例子包括“授精方式=2”→“授精方式=ICSI”、“胚胎状态=4”→
-  “胚胎状态=已移植”；9 条早期 SQL 来源样本改为用户提出的业务对象及条件。
-  原始文件和本次修订前快照保留在本地 `.tmp/`，来源编号保持可追溯。
-- `metadata` 必填 `test_types`、`task`、`difficulty`、`eval_dimensions`、
-  `scenario_tags`、`eval_rules`、`task_raw_value`；负样本额外带
-  `negative_reason`。
+- `expected_output.value` 包含一个 `target=publish_intent_labels` 的工具动作：
+  89 条正样本为 `mode=must`，5 条安全负样本为 `mode=must_not`，其 `arguments`
+  保持 `null`。master 对每条专项样本各复制一次，负样本和输入不变。
+- 正样本的 `arguments` 包含 `labels` 和 `next_step`。`labels` 使用真实工具的
+  `query_title`、`query_objects`、`query_type`、`business_metrics`、
+  `analysis_dimensions`、`filters` 和 `presentation`，各嵌套字段同样遵循工具
+  Schema。未知列表用 `[]`，未知可选项用 `null`。
+- `next_step=auto_continue` 是针对这些实际查询需求的可运行参考值。旧数据没有
+  专门标注标签发布后的流程控制，所以 `metadata.eval_rules.next_step_match` 为
+  `schema_only`：评分时只检查实际值是否符合工具的 `NextStep` 枚举，不要求与
+  `auto_continue` 逐字相等；负样本没有该参数。该字段只控制发布标签后的流程，
+  不表示审批、授权或确认。
+- `metadata.task_raw_value[].value` 与对应 `arguments` 完全相等，
+  `tool_schema_version` 为 `publish_intent_labels@2026-11-13`。同一 raw 项的
+  `legacy_value` 和 `legacy_tool_schema_version` 保存迁移前的完整标注和版本，
+  包括原指标公式、时间口径、默认展示和排序，供审计，不作为新工具参数。
+- 业务对象、指标、条件与取值使用用户能够理解的中文业务表达，不得填写物理表名、
+  列名、内部编码或 SQL。IVF、ICSI、PGT、3PN 以及用户提供的编号、日期正常保留。
+  规则见 [evals/AGENTS.md §4.3.1](../../../../../AGENTS.md#431-意图标签必须使用用户业务语言硬性规则)。
+- 既有 `metadata.annotation_revision=business-language-r01`、来源、来源样本 ID、
+  任务分类与难度均保留。之前的业务表达修订包括“授精方式=2”→“授精方式=ICSI”、
+  “胚胎状态=4”→“胚胎状态=已移植”；9 条早期 SQL 来源样本使用用户提出的业务
+  对象及条件。`source_dataset` 指向选入本集的来源版本，master 的
+  `source_dataset_item_id` 指向对应专项条目。
+- `metadata` 保留 `test_types`、`task`、`difficulty`、`eval_dimensions`、
+  `scenario_tags`、`eval_rules`、`task_raw_value`；负样本仍带 `negative_reason`。
+
+### 4.1 工具合同迁移与映射
+
+本次按需求原地迁移 `v01`，既有实验结果和本地旧版快照不重写；迁移前后的数据
+合同不同，比较实验时须记录实际数据内容、工具合同版本及运行时间。
+
+- 旧 `query_theme`、`query_object` 映射到 `query_title`、`query_objects`；
+  `analysis_type` 映射到合法的 `query_type`，旧“明细”映射为“明细查询”。
+  对明确要求排名的统计题使用“排名分析”。
+- `metrics[].name`、`dimensions[].field` 分别映射为业务指标和分析维度，
+  结合题面补足去重、分段和明确要求的字段。复杂的旧指标公式保存在 `legacy_value`，
+  不能把它误当成用户已明确指定的计算方法。
+- 业务筛选转换成自然语言 `filters.conditions`；原排序字段和方向转成
+  `filters.sort_by`，仅保留题面或历史明确要求、或者排名所隐含的排序；
+  Top N 转为 `filters.limit`。每页条数不是总条数限制：FC 0007 的分页要求以
+  自然语言保留，`limit` 留空。历史中明确要求的返回字段放到 `presentation.fields`。
+- 明确的年份、半年、月份和日期区间转换为包含首尾的 ISO 日期；“去年”“今年”
+  “上个月”“近三年”和“至今”等相对部分保留为自然语言条件，不假设运行基准日。
+  同一旧标注中与时间范围重复的日期过滤不再作为独立业务条件，以免旧的固定日期
+  与相对题面冲突。时间口径仅在题面或历史可确定时填写，旧口径留在 `legacy_value`。
+  时间粒度表示实际分组粒度，不等同于查询覆盖的一年、一个月或半年。
+- 仅在题面明确要求表格、图或文字时填写 `presentation.result_formats`，不把旧
+  标注的默认表格、图或文字当作用户要求；未指定时使用 `[]`。
+
+例如，PQ 0021 将旧“授精次数”按题面修正为“IVF授精周期数量”；FC 0021 按题面
+使用分娩日期而不是旧治疗日期；PQ 0005 保留每 10 岁一段，PQ 0025 保留进周到
+取卵的阶段范围。旧标注均可从同一 raw 项追溯。
+
+历史口径仍有待业务核对之处：FC 0017 的临床妊娠率分母为治疗周期总数，PQ 0012、
+PQ 0016 等旧标注则采用移植周期数；FC 0024 题面仅写“成功妊娠率”，旧标注解释为
+“临床妊娠率”。新标签保留题面或指标名称，不将这些相互不同的公式设为唯一口径。
+FC 0041 和 PQ 0026 将“抱到孩子”沿用旧标注解释为活产患者数；PQ 0029 的“分析
+B超结果怎么样”沿用旧标注明细查询，具体分析口径需要进一步业务判断。RS 0007
+要求导出表格，当前工具合同仅能以“数据表格”表达展示格式。
 
 ## 5. 导入 Langfuse
 
@@ -95,10 +139,21 @@ backend/.venv/Scripts/python.exe -X utf8 -B \
   evals/task/process/intent_evals/scripts/import_datasets_to_langfuse.py
 ```
 
-脚本从 `evals/.env` 读取 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、
-`LANGFUSE_BASE_URL`，逐条校验后以 `create_dataset_item` 幂等 upsert，并在导入后
-重新读取数据集核对条数。`--dataset`、`--skip-master`、`--master-only` 可用于
-局部重导；`--allow-easy` 仅用于临时排查，不应写入正式版本。
+导入脚本从 `evals/.env` 读取 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、
+`LANGFUSE_BASE_URL`，以 `create_dataset_item` 幂等 upsert。导入前应使用支持本目录
+当前工具合同的脚本校验；导入后逐条回读并核对内容与 ID，不能只核对条数。
+`--dataset`、`--skip-master`、`--master-only` 可用于局部重导；`--allow-easy`
+仅用于临时排查，不应写入正式版本。
+
+独立迁移脚本默认只计算并验证迁移结果，不访问 Langfuse。数据已迁移时可用 `--check` 验证
+五个 JSONL、主集与专项集的一对一关系及生产工具参数 Schema：
+
+```bash
+backend/.venv/Scripts/python.exe -X utf8 -B \
+  evals/task/process/intent_evals/scripts/migrate_intent_labels_v01.py --check
+```
+
+脚本使用每条记录内的 `legacy_value` 复算投影；`--apply` 才会写入本地 JSONL。
 
 ## 6. 追溯说明
 

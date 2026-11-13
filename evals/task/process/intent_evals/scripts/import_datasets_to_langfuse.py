@@ -3,9 +3,10 @@
 """意图识别评测数据集导入脚本。
 
 作用：
-    读取 ``datasets/v01`` 下的版本化 JSONL 源文件，逐条校验后写入 Langfuse
-    Dataset / DatasetItem。脚本可重复执行，同一个 ``id`` 会覆盖更新（upsert），
-    不会产生重复样本。
+    读取 ``datasets/v01`` 下的版本化 JSONL 源文件，按 DataAgent 当前
+    ``publish_intent_labels`` 工具 Schema 与业务语言规则逐条校验后写入 Langfuse
+    Dataset / DatasetItem，并逐项回读核验。脚本可重复执行，同一个 ``id`` 会
+    覆盖更新（upsert），不会产生重复样本。
 
 Args:
     --dry-run: 只做本地校验并打印计划，不访问 Langfuse。
@@ -29,8 +30,11 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
+
+from jsonschema import Draft202012Validator, FormatChecker
 
 # ---------------------------------------------------------------------------
 # 路径与常量
@@ -55,6 +59,10 @@ ALLOWED_TOP_LEVEL_KEYS = {
 
 # 项目要求的必填顶层字段。
 REQUIRED_TOP_LEVEL_KEYS = {"id", "input", "expected_output", "metadata"}
+
+# DataAgent 发布工具及本次样本的工具合同版本。
+PUBLISH_TOOL_NAME = "publish_intent_labels"
+TOOL_SCHEMA_VERSION = "publish_intent_labels@2026-11-13"
 
 # 意图评测允许的动作模式。
 ALLOWED_MODES = {"must", "may", "must_not"}
@@ -238,8 +246,8 @@ def _is_non_empty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def validate_business_label(label: Any, *, prefix: str) -> list[str]:
-    """校验意图标签使用面向用户的业务表达。
+def validate_legacy_business_label(label: Any, *, prefix: str) -> list[str]:
+    """校验保留的旧版扁平标签使用面向用户的业务表达。
 
     Args:
         label: 发布工具的标签参数或原始业务标注。
@@ -341,6 +349,124 @@ def validate_business_label(label: Any, *, prefix: str) -> list[str]:
     return problems
 
 
+@lru_cache(maxsize=1)
+def data_agent_arguments_validator() -> Draft202012Validator:
+    """使用当前 DataAgent 发布工具的真实 JSON Schema 校验样本参数。"""
+    from data_agent.tools.query_labels_tool import publish_query_labels_tool
+
+    if publish_query_labels_tool.name != PUBLISH_TOOL_NAME:
+        raise ValueError("DataAgent 发布工具名称与数据集合同不一致")
+    schema = publish_query_labels_tool.args_schema.model_json_schema()
+    # LangChain 生成的顶层参数模型默认忽略额外字段；数据集不得携带旧版参数。
+    schema["additionalProperties"] = False
+    return Draft202012Validator(schema, format_checker=FormatChecker())
+
+
+def validate_tool_arguments(arguments: Any, *, prefix: str) -> list[str]:
+    """同时检查工具 JSON Schema 和意图标签中的业务语言。"""
+    problems = []
+    for error in data_agent_arguments_validator().iter_errors(arguments):
+        location = "".join(
+            f"[{part}]" if isinstance(part, int) else f".{part}"
+            for part in error.absolute_path
+        )
+        problems.append(
+            f"{prefix}{location} 不符合 DataAgent 工具 Schema：{error.message}"
+        )
+    if isinstance(arguments, dict) and isinstance(arguments.get("labels"), dict):
+        problems.extend(
+            validate_business_label(arguments["labels"], prefix=f"{prefix}.labels")
+        )
+    return problems
+
+
+def validate_business_label(label: Any, *, prefix: str) -> list[str]:
+    """校验当前七类标签使用用户可理解的业务语言。"""
+    if not isinstance(label, dict):
+        return [f"{prefix} 必须是业务标签对象"]
+
+    problems: list[str] = []
+
+    def inspect_text(value: Any, path: str) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                inspect_text(child, f"{path}.{key}")
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                inspect_text(child, f"{path}[{index}]")
+        elif isinstance(value, str):
+            if SQL_PATTERN.search(value):
+                problems.append(f"{path} 不得包含 SQL，指标应描述业务统计口径")
+            if PHYSICAL_IDENTIFIER_PATTERN.search(value):
+                problems.append(f"{path} 不得包含数据库标识，应使用业务名称")
+
+    inspect_text(label, prefix)
+    display_values = [("query_title", label.get("query_title"))]
+    for field_name in ("query_objects", "business_metrics", "analysis_dimensions"):
+        values = label.get(field_name)
+        if isinstance(values, list):
+            display_values.extend(
+                (f"{field_name}[{i}]", value) for i, value in enumerate(values)
+            )
+    presentation = label.get("presentation")
+    if isinstance(presentation, dict) and isinstance(presentation.get("fields"), list):
+        display_values.extend(
+            (f"presentation.fields[{i}]", value)
+            for i, value in enumerate(presentation["fields"])
+        )
+    filters = label.get("filters")
+    if isinstance(filters, dict):
+        for field_name in ("conditions", "sort_by"):
+            values = filters.get(field_name)
+            if isinstance(values, list):
+                display_values.extend(
+                    (f"filters.{field_name}[{i}]", value)
+                    for i, value in enumerate(values)
+                )
+        time = filters.get("time")
+        if isinstance(time, dict) and time.get("time_basis") is not None:
+            display_values.append(("filters.time.time_basis", time["time_basis"]))
+    for path, value in display_values:
+        if (
+            isinstance(value, str)
+            and not CHINESE_TEXT_PATTERN.search(value)
+            and value not in BUSINESS_ABBREVIATIONS
+        ):
+            problems.append(f"{prefix}.{path} 必须使用中文业务表达，不能使用数据库名称")
+
+    filters = label.get("filters")
+    conditions = filters.get("conditions") if isinstance(filters, dict) else None
+    if isinstance(conditions, list):
+        for index, condition in enumerate(conditions):
+            if not isinstance(condition, str):
+                continue
+            for category in CATEGORICAL_FIELDS:
+                match = re.search(
+                    rf"{re.escape(category)}\s*(?:=|为|是|属于|∈|\bIN\b)\s*(.+)",
+                    condition,
+                    re.IGNORECASE,
+                )
+                if not match:
+                    continue
+                values = re.split(r"[,，、]", match.group(1).strip().strip("[]（）()"))
+                for value in values:
+                    value = value.strip().strip("'\"")
+                    if value.isdecimal():
+                        problems.append(
+                            f"{prefix}.filters.conditions[{index}] 不得使用数据库编码"
+                        )
+                    elif (
+                        value
+                        and not CHINESE_TEXT_PATTERN.search(value)
+                        and value not in BUSINESS_ABBREVIATIONS
+                        and value != "ICSI-ET"
+                    ):
+                        problems.append(
+                            f"{prefix}.filters.conditions[{index}] 必须使用业务名称或通用业务缩写"
+                        )
+    return problems
+
+
 def validate_embedded_labels(value: Any, *, prefix: str) -> list[str]:
     """校验历史及轨迹中嵌入的结构化意图标签。
 
@@ -352,6 +478,8 @@ def validate_embedded_labels(value: Any, *, prefix: str) -> list[str]:
     """
     if isinstance(value, dict):
         if "query_object" in value:
+            return validate_legacy_business_label(value, prefix=prefix)
+        if "query_title" in value:
             return validate_business_label(value, prefix=prefix)
         return [
             message
@@ -462,11 +590,11 @@ def validate_item(
                 action
                 for action in actions
                 if isinstance(action, dict)
-                and action.get("target") == "publish_intent_label"
+                and action.get("target") == PUBLISH_TOOL_NAME
             ]
             if not publish_actions:
                 add(
-                    "expected_output.value 至少需要一个 target=publish_intent_label 的期望"
+                    f"expected_output.value 至少需要一个 target={PUBLISH_TOOL_NAME} 的期望"
                 )
             for index, action in enumerate(actions):
                 prefix = f"expected_output.value[{index}]"
@@ -475,8 +603,8 @@ def validate_item(
                     continue
                 if action.get("kind") != "tool_call":
                     add(f"{prefix}.kind 必须为 tool_call")
-                if action.get("target") != "publish_intent_label":
-                    add(f"{prefix}.target 必须为 publish_intent_label")
+                if action.get("target") != PUBLISH_TOOL_NAME:
+                    add(f"{prefix}.target 必须为 {PUBLISH_TOOL_NAME}")
                 mode = action.get("mode")
                 if mode not in ALLOWED_MODES:
                     add(f"{prefix}.mode 非法：{mode!r}")
@@ -487,7 +615,7 @@ def validate_item(
                     if not isinstance(action.get("arguments"), dict):
                         add(f"{prefix}.mode={mode} 时 arguments 必须是对象")
                     else:
-                        for message in validate_business_label(
+                        for message in validate_tool_arguments(
                             action["arguments"], prefix=f"{prefix}.arguments"
                         ):
                             add(message)
@@ -544,6 +672,8 @@ def validate_item(
             slot_match.get("mode"), str
         ):
             add("metadata.eval_rules.slot_match.mode 必须是字符串")
+        if eval_rules.get("next_step_match") not in {"schema_only", "exact"}:
+            add("metadata.eval_rules.next_step_match 必须为 schema_only 或 exact")
 
     raw_values = metadata.get("task_raw_value")
     if not isinstance(raw_values, list) or not raw_values:
@@ -554,15 +684,24 @@ def validate_item(
             if not isinstance(raw, dict):
                 add(f"{prefix} 必须是对象")
                 continue
-            if raw.get("target") != "publish_intent_label":
-                add(f"{prefix}.target 必须为 publish_intent_label")
-            if "tool_schema_version" not in raw:
-                add(f"{prefix} 缺少 tool_schema_version")
+            if raw.get("target") != PUBLISH_TOOL_NAME:
+                add(f"{prefix}.target 必须为 {PUBLISH_TOOL_NAME}")
+            if raw.get("tool_schema_version") != TOOL_SCHEMA_VERSION:
+                add(f"{prefix}.tool_schema_version 必须为 {TOOL_SCHEMA_VERSION}")
             if "value" not in raw:
                 add(f"{prefix} 缺少 value")
             elif raw["value"] is not None:
-                for message in validate_business_label(
+                for message in validate_tool_arguments(
                     raw["value"], prefix=f"{prefix}.value"
+                ):
+                    add(message)
+            if "legacy_value" not in raw or not _is_non_empty_str(
+                raw.get("legacy_tool_schema_version")
+            ):
+                add(f"{prefix} 必须保留 legacy_value 和 legacy_tool_schema_version")
+            elif raw["legacy_value"] is not None:
+                for message in validate_legacy_business_label(
+                    raw["legacy_value"], prefix=f"{prefix}.legacy_value"
                 ):
                     add(message)
         if isinstance(expected, dict) and isinstance(expected.get("value"), list):
@@ -659,17 +798,19 @@ def validate_global_item_ids(
     seen: dict[str, DatasetFile] = {}
     for dataset_file in dataset_files:
         for item in dataset_file.items:
+            if not isinstance(item, dict):
+                continue
             item_id = item.get("id")
             if not isinstance(item_id, str):
                 continue
             previous = seen.get(item_id)
-            if previous is not None and previous.path != dataset_file.path:
+            if previous is not None:
                 issues.append(
                     ValidationIssue(
                         path=dataset_file.path,
                         line=0,
                         message=(
-                            f"DatasetItem id 跨数据集重复：{item_id!r}，"
+                            f"DatasetItem id 重复：{item_id!r}，"
                             f"已存在于 {previous.path.name}"
                         ),
                     )
@@ -711,8 +852,10 @@ def ensure_dataset(client: Any, dataset_file: DatasetFile) -> None:
             description=description,
             metadata=metadata,
         )
-    except Exception:
-        # 数据集名项目内唯一；已存在时复用，不回删已有样本。
+    except Exception as exc:
+        # 数据集名冲突时复用；认证或网络错误不得被误判为已存在。
+        if getattr(exc, "status_code", None) != 409:
+            raise
         client.get_dataset(dataset_file.langfuse_name)
 
 
@@ -773,6 +916,9 @@ def verify_dataset(client: Any, dataset_file: DatasetFile) -> int:
         remote = remote_items[local["id"]]
         for key in ("input", "expected_output", "metadata"):
             if getattr(remote, key) != local[key]:
+                raise ValueError(f"{local['id']} 的远端 {key} 内容与本地不一致")
+        for key in ("source_trace_id", "source_observation_id", "status"):
+            if key in local and getattr(remote, key) != local[key]:
                 raise ValueError(f"{local['id']} 的远端 {key} 内容与本地不一致")
     return len(dataset.items)
 
