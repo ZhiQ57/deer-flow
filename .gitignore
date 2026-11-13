@@ -19,6 +19,7 @@ __pycache__/
 # Virtual environments
 .venv
 venv/
+*.log
 
 # Benchmark outputs
 bench_results.jsonl

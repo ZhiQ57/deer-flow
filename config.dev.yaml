@@ -17,7 +17,7 @@ max_recursion_limit: 1000
 models:
 - name: Hy4-WorkBuddy-Free
   display_name: Hy4-WorkBuddy-Free
-  use: deerflow.models.qwen_provider:QwenChatModel
+  use: data_agent.models.qwen_provider:QwenChatModel
   model: workbuddy-ai/hy4free
   api_base: http://127.0.0.1:3425/v1
   api_key: magpie
@@ -38,7 +38,7 @@ models:
         type: disabled
 - name: Qwen3.8-27B-FP8-Local-cloud
   display_name: Qwen3.8-27B-FP8-Local-cloud
-  use: deerflow.models.qwen_provider:QwenChatModel
+  use: data_agent.models.qwen_provider:QwenChatModel
   model: qwen3.8-27b-fp8
   api_base: $CLOUD_LOCAL_QWEN_BASE_URL
   api_key: $CLOUD_LOCAL_QWEN_KEY
@@ -59,7 +59,7 @@ models:
         type: disabled
 - name: Qwen3.8-27B-FP8-Local
   display_name: Qwen3.8-27B-FP8-Local
-  use: deerflow.models.qwen_provider:QwenChatModel
+  use: data_agent.models.qwen_provider:QwenChatModel
   model: qwen3.8-27b-fp8
   api_base: http://10.1.30.41:30000/v1
   api_key: $DASHSCOPE_API_KEY
@@ -80,7 +80,7 @@ models:
         type: disabled
 - name: deepseek-v4-flash-0731-local
   display_name: deepseek-v4-flash-0731-local
-  use: deerflow.models.qwen_provider:QwenChatModel
+  use: data_agent.models.qwen_provider:QwenChatModel
   model: deepseek-v4-flash-0731
   api_base: http://10.1.30.41:8005/v1
   api_key: $DASHSCOPE_API_KEY
@@ -101,7 +101,7 @@ models:
         type: disabled
 - name: deepseek-v4-flash-0731-cloud
   display_name: deepseek-v4-flash-0731-cloud
-  use: deerflow.models.qwen_provider:QwenChatModel
+  use: data_agent.models.qwen_provider:QwenChatModel
   model: deepseek-v4-flash-0731
   api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
   api_key: $DASHSCOPE_API_KEY
@@ -122,7 +122,7 @@ models:
         type: disabled
 - name: Qwen3.6-plus
   display_name: Qwen3.6-plus
-  use: deerflow.models.qwen_provider:QwenChatModel
+  use: data_agent.models.qwen_provider:QwenChatModel
   model: qwen3.6-plus
   api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
   api_key: $DASHSCOPE_API_KEY
