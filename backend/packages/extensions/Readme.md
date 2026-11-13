@@ -323,7 +323,7 @@ make extension-upgrade SOURCE="<开发包绝对路径>"
 - 本包 38 个模块已使用官方最新提交 `2dc68b242` 的干净快照验证可导入。
 - `table_rag` 废弃依赖已删除；`sqlrag_retrieve` 外部 MCP 接口保留。
 - 官方扩展契约没有新增本地 `service_ability` 贡献点；Gateway 通过 `app/gateway/service_ability.py` 和 `app/gateway/agent_factory.py` 直接读取文件式定义，为具备能力的 `data-agent` lead 追加配置式中间件，再调用未修改的官方装配器。
-- 已用真实官方 `assemble_lead_agent` 装配和 LangGraph 图执行验证 `publish_intent_labels` 被扩展中间件拦截，`stop` 结束回合、`auto` 继续执行，原生 `ask_clarification` 产生可恢复中断（`test_data_agent_extension.py`、`test_gateway_data_agent_runtime.py`）。
+- 已用真实官方 `assemble_lead_agent` 装配和 LangGraph 图执行验证 `publish_intent_labels` 被扩展中间件拦截，`wait_for_user` 展示后结束回合并等待用户任意下一条输入，`auto_continue` 展示后自动执行下一步；这两个值只控制流程，不表示审批或权限选择。旧 `stop`/`auto` 调用保持运行兼容，新结果统一输出规范值。原生 `ask_clarification` 产生可恢复中断（`test_data_agent_extension.py`、`test_gateway_data_agent_runtime.py`）。
 - 提示词构造、七类标签、`next_step`、澄清提示词层、Journal、Token 聚合和 SQL 快照校验器已接入；系统 Agent 授权与记忆服务注入仍未实现。
 - harness 已整体替换为官方 `upstream/main` 原样代码，旧 DataAgent 业务实现及审批工具已从 harness 和扩展包删除。
 

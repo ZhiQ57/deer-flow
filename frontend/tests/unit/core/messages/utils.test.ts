@@ -193,7 +193,7 @@ test("renders DataAgent intent and SQL artifacts as dedicated groups", () => {
         intent: "ranking",
         labels: [{ label: "指标", value: "销售额", source: "user" }],
         evidence: [],
-        next_step: "auto",
+        next_step: "auto_continue",
       },
     },
     {

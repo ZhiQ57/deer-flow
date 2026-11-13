@@ -7,9 +7,9 @@ import {
   InfoIcon,
   LayersIcon,
   Loader2Icon,
+  MessageCircleIcon,
   PanelsTopLeftIcon,
   PencilIcon,
-  ShieldQuestionIcon,
   SigmaIcon,
   TargetIcon,
   UsersIcon,
@@ -424,7 +424,7 @@ export function QueryIntentCard({
     !areLabelsEqual(structuredLabels, draftLabels),
   );
   const currentLabels = draftLabels ?? structuredLabels;
-  const waitingForConfirmation = artifact.next_step === "stop";
+  const waitingForUser = artifact.next_step === "wait_for_user";
 
   const startEditing = (section: EditableSection) => {
     if (!draftLabels || !canEdit) return;
@@ -500,20 +500,18 @@ export function QueryIntentCard({
             <h2 className="text-sm font-medium">{copy.title}</h2>
           </div>
           <Badge
-            variant={waitingForConfirmation ? "secondary" : "outline"}
+            variant={waitingForUser ? "secondary" : "outline"}
             className="max-w-full whitespace-normal"
           >
-            {waitingForConfirmation ? (
-              <ShieldQuestionIcon
+            {waitingForUser ? (
+              <MessageCircleIcon
                 className="size-3 shrink-0"
                 aria-hidden="true"
               />
             ) : (
               <ZapIcon className="size-3 shrink-0" aria-hidden="true" />
             )}
-            {waitingForConfirmation
-              ? copy.waitingForConfirmation
-              : copy.autoContinue}
+            {waitingForUser ? copy.waitingForUser : copy.autoContinue}
           </Badge>
         </div>
         <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">

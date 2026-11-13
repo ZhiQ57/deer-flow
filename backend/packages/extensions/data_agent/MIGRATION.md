@@ -61,7 +61,7 @@ harness 已同步为官方 `upstream/main` (`4d7f770fd`) 的原样代码；官�
 3. 官方 `AgentConfig` 会丢弃未知 YAML 字段；`app/gateway/service_ability.py` 因此从 agent 的原始 `config.yaml` 读取 `service_ability` 块，再交给扩展校验。
 4. Gateway 的 `resolve_agent_factory` 返回 `app.gateway.agent_factory.assemble_gateway_agent`。它按最终运行上下文与真实所有者读取定义，仅对带 DataAgent 能力的 `data-agent` lead 运行，在本次装配的配置副本里追加 `DataAgentRuntimeMiddleware`，随后调用未修改的官方 `assemble_lead_agent`。默认、bootstrap、子代理及未配置能力的私人定义沿用官方装配。
 5. `DataAgentRuntimeMiddleware.tools` 只声明 `publish_intent_labels`，由官方装配统一授权；澄清复用官方内置 `ask_clarification` 和原生 `ClarificationMiddleware`，没有自定义审批中间件。模型请求使用包内四层业务提示词替换独立的原 SOUL 块，保留官方宿主规则、动态上下文与操作员提示词覆盖。提示词摘要写入装配策略参数。
-6. 标签使用原生 `messages` 通道持久化 `ToolMessage.artifact`，无需额外业务状态 schema。实时事件提供相同消息 ID，前端以持久化结果替换临时卡片。`next_step=stop` 结束本回合，`auto` 继续执行。文件式定义按用户路径优先读取；DB AgentStore 尚不支持原始 `service_ability` 字段桥接。
+6. 标签使用原生 `messages` 通道持久化 `ToolMessage.artifact`，无需额外业务状态 schema。实时事件提供相同消息 ID，前端以持久化结果替换临时卡片。`next_step=wait_for_user` 展示后结束本回合，等待用户任意下一条输入，无需确认或审批；`auto_continue` 展示后自动执行下一步。旧 `stop`/`auto` 及 `auto try again` 调用仍可运行，新结果统一输出规范值。文件式定义按用户路径优先读取；DB AgentStore 尚不支持原始 `service_ability` 字段桥接。
 
 本次接通提示词、七类标签与 `next_step`；以下历史适配点不属于这条标签显示路径：
 
@@ -90,7 +90,7 @@ harness 已同步为官方 `upstream/main` (`4d7f770fd`) 的原样代码；官�
 
 随后 `backend/packages/harness` 已整体替换为官方 `upstream/main` 内容，`agents/service_agent/`（含 `contracts.py`、`config.py`、`registry.py`）和 `models/qwen_provider.py` 均已从 harness 删除。扩展内的 `data_agent/models/qwen_provider.py` 是唯一副本，模型配置应使用 `data_agent.models.qwen_provider:QwenChatModel`。
 
-扩展包内的旧审批实现也已删除：`tools/ask_intent_approval_tool.py`、`middlewares/query_intent_approval_middleware.py` 及无引用的 `service/state.py`。`publish_intent_labels` 的 `next_step` 只表达“展示后停止”或“自动继续”，不再承担审批流；需要澄清时调用原生 `ask_clarification`。
+扩展包内的旧审批实现也已删除：`tools/ask_intent_approval_tool.py`、`middlewares/query_intent_approval_middleware.py` 及无引用的 `service/state.py`。`publish_intent_labels` 的 `next_step` 只表达“展示后结束本回合、等待用户下一条输入”（`wait_for_user`）或“展示后自动执行下一步”（`auto_continue`），不表示审批或权限选择；需要澄清时调用原生 `ask_clarification`。
 
 ## 验证
 

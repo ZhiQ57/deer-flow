@@ -9,9 +9,8 @@ _RETIRED_APPROVAL_NAMES = ("ask_intent_approval", "approval_required", "approval
 def _active_prompt_text(prompt: str) -> str:
     """Drop paragraphs that explicitly retire legacy approval fields.
 
-    A retirement note is required policy: it tells the model to ignore old
-    fields in historical messages. Only text outside those notes can describe
-    an active contract.
+    The retirement note tells the model to ignore old fields in historical
+    messages. Only text outside those notes can describe an active contract.
     """
     return "\n\n".join(paragraph for paragraph in prompt.split("\n\n") if "已被删除" not in paragraph)
 
@@ -37,7 +36,8 @@ def test_prompt_is_built_from_all_layers_independent_of_working_directory(tmp_pa
     assert "publish_intent_labels" in prompt
     assert "labels` 是一个对象，不是数组" in prompt
     assert "next_step" in prompt
-    assert "stop" in prompt and "auto" in prompt
+    assert "wait_for_user" in prompt and "auto_continue" in prompt
+    assert "`stop`" not in prompt and "`auto`" not in prompt
     assert "ask_clarification" in prompt
     assert "当前执行SQL为" not in prompt
     assert "data_execute_sql" not in prompt
@@ -58,8 +58,8 @@ def test_clarification_layer_defines_the_native_ask_clarification_contract():
     assert "## 如何提问" in section
     assert "## 与标签发布的关系" in section
     assert "`ask_clarification`" in section
-    assert "next_step=stop" in section
-    assert "next_step=auto" in section
+    assert "next_step=wait_for_user" in section
+    assert "next_step=auto_continue" in section
     assert "ask_intent_approval" not in _active_prompt_text(section)
     assert "approval_required" not in _active_prompt_text(section)
 
@@ -72,9 +72,15 @@ def test_intent_route_layer_uses_next_step_instead_of_the_retired_approval_field
     section = prompt[start:end]
 
     assert "next_step" in section
-    assert "`stop`" in section and "`auto`" in section
+    assert "`wait_for_user`" in section and "`auto_continue`" in section
+    assert "等待用户任意下一条输入" in section
+    assert "无需确认或审批" in section
+    assert '"message": "意图标签已展示，本轮结束，等待用户下一条输入。"' in section
+    assert '"message": "意图标签已展示，请继续执行当前任务的下一步。"' in section
     for retired in ("ask_intent_approval", "approval_required", "approval_reason", "flow_id", "next_tool"):
         assert retired not in _active_prompt_text(section)
+    for confirmation_gate in ("等待用户确认", "让用户再次确认", "只有用户明确要求执行真实查询"):
+        assert confirmation_gate not in section
 
 
 def test_missing_layer_fails_instead_of_falling_back(tmp_path, monkeypatch):

@@ -38,7 +38,7 @@ ResultFormat = Literal[
 ]
 
 # 标签发布后的执行方式
-NextStep = Literal["stop", "auto"]
+NextStep = Literal["wait_for_user", "auto_continue"]
 
 
 class QueryTimeCondition(StrictModel):
@@ -107,10 +107,10 @@ def publish_query_labels_tool(
 
     Args:
         labels: 当前完整的七类标签对象（非数组），未知列表填 []，未知可选字段填 null。
-        next_step: 发布标签后的执行方式。stop=展示标签后停止本回合，等待用户确认或修改；auto=无需人类干预，发布后自动继续检索、生成并执行查询。
+        next_step: 发布标签后的流程。wait_for_user=展示标签后结束本回合，等待用户任意下一条输入；auto_continue=展示标签后由模型自动执行下一步。只控制后续流程，不表示审批或权限选择，也不要求用户确认。
         summary: [可选]中文意图摘要，向用户解释系统当前如何理解问题.
 
     Returns:
-        结构化意图标签模板
+        发布状态 ok、下一步 next_step 和简短状态说明 message；结构化标签通过 artifact 提供。
     """
     return "Query labels are processed by middleware."

@@ -32,6 +32,6 @@ export function queryIntentArtifact(): QueryIntentArtifact & {
       },
     },
     evidence: [],
-    next_step: "auto",
+    next_step: "auto_continue",
   };
 }

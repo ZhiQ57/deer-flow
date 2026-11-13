@@ -125,10 +125,10 @@ async def test_runtime_hooks_keep_labels_interception_and_delegate_other_tools(m
     async def must_not_run(_):
         pytest.fail("The placeholder labels tool must be intercepted")
 
-    result = await middleware.awrap_tool_call(_labels_request("auto"), must_not_run)
+    result = await middleware.awrap_tool_call(_labels_request("auto_continue"), must_not_run)
     assert isinstance(result, ToolMessage)
     assert result.artifact["labels"]["query_title"] == "患者明细"
-    assert result.artifact["next_step"] == "auto"
+    assert result.artifact["next_step"] == "auto_continue"
 
     other = SimpleNamespace(tool_call={"name": "native-tool"})
 
@@ -139,22 +139,22 @@ async def test_runtime_hooks_keep_labels_interception_and_delegate_other_tools(m
     assert await middleware.awrap_tool_call(other, native_handler) == "native-result"
 
 
-def test_runtime_auto_only_records_labels_and_keeps_the_graph_running(middleware):
-    """auto returns a normal ToolMessage so the tools edge loops back to the model."""
-    result = middleware.wrap_tool_call(_labels_request("auto", call_id="labels-runtime-2"), lambda _: pytest.fail("Labels must be intercepted"))
+def test_runtime_auto_continue_only_records_labels_and_keeps_the_graph_running(middleware):
+    """auto_continue returns a ToolMessage so the tools edge loops back to the model."""
+    result = middleware.wrap_tool_call(_labels_request("auto_continue", call_id="labels-runtime-2"), lambda _: pytest.fail("Labels must be intercepted"))
 
     assert isinstance(result, ToolMessage)
-    assert result.artifact["next_step"] == "auto"
-    assert json.loads(result.content) == {"ok": True, "next_step": "auto"}
+    assert result.artifact["next_step"] == "auto_continue"
+    assert json.loads(result.content) == {"ok": True, "next_step": "auto_continue", "message": "意图标签已展示，请继续执行当前任务的下一步。"}
 
 
-def test_runtime_stop_ends_after_the_tool_result(middleware):
-    """stop ends only after the registered tool produces a successful result."""
+def test_runtime_wait_for_user_ends_after_the_tool_result(middleware):
+    """wait_for_user ends after the registered tool produces a successful result."""
     ai_message = AIMessage(
         content="",
-        tool_calls=[{"id": "labels-runtime-3", "name": "publish_intent_labels", "args": {"labels": {"query_title": "患者明细"}, "next_step": "stop"}}],
+        tool_calls=[{"id": "labels-runtime-3", "name": "publish_intent_labels", "args": {"labels": {"query_title": "患者明细"}, "next_step": "wait_for_user"}}],
     )
-    message = middleware.wrap_tool_call(_labels_request("stop", call_id="labels-runtime-3"), lambda _: pytest.fail("Labels must be intercepted"))
+    message = middleware.wrap_tool_call(_labels_request("wait_for_user", call_id="labels-runtime-3"), lambda _: pytest.fail("Labels must be intercepted"))
 
-    assert message.artifact["next_step"] == "stop"
+    assert message.artifact["next_step"] == "wait_for_user"
     assert middleware.before_model({"messages": [ai_message, message]}, None) == {"jump_to": "end"}

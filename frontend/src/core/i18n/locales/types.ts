@@ -4,7 +4,7 @@ export interface Translations {
   queryIntent: {
     title: string;
     description: string;
-    waitingForConfirmation: string;
+    waitingForUser: string;
     autoContinue: string;
     queryTitle: string;
     queryObjects: string;

@@ -33,7 +33,7 @@ function artifact() {
     summary: "查询华东销售额最高的商品",
     labels: legacyLabels(),
     evidence: [],
-    next_step: "stop" as const,
+    next_step: "wait_for_user" as const,
   };
 }
 
@@ -164,7 +164,7 @@ describe("parseDataQueryLabelsArtifact", () => {
         type: "tool",
         name: "publish_intent_labels",
         tool_call_id: "labels-1",
-        content: '{"ok":true,"next_step":"auto"}',
+        content: '{"ok":true,"next_step":"auto_continue"}',
         artifact: queryIntentArtifact(),
       },
     ] as Message[];
@@ -249,42 +249,38 @@ describe("parseDataQueryLabelsArtifact", () => {
     ).toBeNull();
   });
 
-  it("parses stop and auto flow control", () => {
+  it.each([
+    ["wait_for_user", "wait_for_user"],
+    ["auto_continue", "auto_continue"],
+    ["stop", "wait_for_user"],
+    ["auto", "auto_continue"],
+  ])("normalizes next_step %s to %s", (nextStep, expected) => {
     expect(
       parseDataQueryLabelsArtifact({
         ...queryIntentArtifact(),
-        next_step: "stop",
+        next_step: nextStep,
       })?.next_step,
-    ).toBe("stop");
-    expect(
-      parseDataQueryLabelsArtifact({
-        ...queryIntentArtifact(),
-        next_step: "auto",
-      })?.next_step,
-    ).toBe("auto");
+    ).toBe(expected);
   });
 
-  it("falls back to stop for an invalid next_step", () => {
-    expect(
-      parseDataQueryLabelsArtifact({
-        ...queryIntentArtifact(),
-        next_step: "continue",
-      })?.next_step,
-    ).toBe("stop");
-    expect(
-      parseDataQueryLabelsArtifact({
-        ...queryIntentArtifact(),
-        next_step: null,
-      })?.next_step,
-    ).toBe("stop");
-  });
+  it.each(["continue", null, undefined])(
+    "displays waiting for user input for invalid or absent next_step %s",
+    (nextStep) => {
+      expect(
+        parseDataQueryLabelsArtifact({
+          ...queryIntentArtifact(),
+          next_step: nextStep,
+        })?.next_step,
+      ).toBe("wait_for_user");
+    },
+  );
 
-  it("maps legacy approval artifacts to next_step instead of rejecting them", () => {
+  it("maps legacy approval artifacts to canonical next_step values", () => {
     expect(parseDataQueryLabelsArtifact(legacyArtifact(true))?.next_step).toBe(
-      "stop",
+      "wait_for_user",
     );
     expect(parseDataQueryLabelsArtifact(legacyArtifact(false))?.next_step).toBe(
-      "auto",
+      "auto_continue",
     );
     expect(
       parseDataQueryLabelsArtifact({
@@ -293,21 +289,58 @@ describe("parseDataQueryLabelsArtifact", () => {
         labels: legacyLabels(),
         evidence: [],
       })?.next_step,
-    ).toBe("stop");
+    ).toBe("wait_for_user");
   });
 
-  it("parses the publish_intent_labels tool content", () => {
+  it.each([
+    ["auto_continue", true, "auto_continue"],
+    ["wait_for_user", false, "wait_for_user"],
+    ["auto", true, "auto_continue"],
+    ["stop", false, "wait_for_user"],
+  ] as const)(
+    "uses explicit next_step %s over legacy approval.required=%s",
+    (nextStep, required, expected) => {
+      expect(
+        parseDataQueryLabelsArtifact({
+          ...legacyArtifact(required),
+          next_step: nextStep,
+        })?.next_step,
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["wait_for_user", "wait_for_user"],
+    ["auto_continue", "auto_continue"],
+    ["stop", "wait_for_user"],
+    ["auto", "auto_continue"],
+  ])("normalizes tool content next_step %s to %s", (nextStep, expected) => {
+    const payload = {
+      ok: true,
+      next_step: nextStep,
+      message: "意图标签已展示。",
+    };
+    expect(parseDataQueryLabelsContent(payload)).toEqual({
+      ok: true,
+      next_step: expected,
+    });
+    expect(parseDataQueryLabelsContent(JSON.stringify(payload))).toEqual({
+      ok: true,
+      next_step: expected,
+    });
+  });
+
+  it("keeps successful tool content readable with unknown or missing next_step", () => {
+    for (const nextStep of ["later", null, undefined]) {
+      expect(
+        parseDataQueryLabelsContent({ ok: true, next_step: nextStep }),
+      ).toEqual({ ok: true, next_step: "wait_for_user" });
+    }
+  });
+
+  it("rejects failed or malformed tool content", () => {
     expect(
-      parseDataQueryLabelsContent('{"ok":true,"next_step":"auto"}'),
-    ).toEqual({ ok: true, next_step: "auto" });
-    expect(
-      parseDataQueryLabelsContent({ ok: true, next_step: "stop" }),
-    ).toEqual({ ok: true, next_step: "stop" });
-    expect(
-      parseDataQueryLabelsContent({ ok: true, next_step: "later" }),
-    ).toEqual({ ok: true, next_step: "stop" });
-    expect(
-      parseDataQueryLabelsContent({ ok: false, next_step: "auto" }),
+      parseDataQueryLabelsContent({ ok: false, next_step: "auto_continue" }),
     ).toBeNull();
     expect(parseDataQueryLabelsContent("not json")).toBeNull();
   });
@@ -502,9 +535,10 @@ describe("buildIntentRevisionRequest", () => {
     expect(text).toContain("- 数量限制：前 10 条 → 前 20 条");
     expect(text).not.toContain("- 业务指标：");
     expect(text).not.toContain("- 分析维度：");
-    expect(text).toContain(
-      "请按修改请求重新发布完整意图标签；除非我明确要求继续查询，否则 next_step 使用 stop。",
-    );
+    expect(text).toContain("根据当前用户意图选择 next_step");
+    expect(text).toContain("wait_for_user 表示展示后结束本轮、等待用户输入");
+    expect(text).toContain("auto_continue 表示展示后自动执行下一步");
+    expect(text).not.toMatch(/除非|否则|确认|审批|\bstop\b/);
   });
 
   it("renders empty values as unspecified", () => {

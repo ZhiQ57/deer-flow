@@ -17,7 +17,7 @@ export const enUS: Translations = {
   queryIntent: {
     title: "Query intent labels",
     description: "Here is how your query requirements have been understood.",
-    waitingForConfirmation: "Waiting for confirmation",
+    waitingForUser: "Waiting for user input",
     autoContinue: "Auto-continue",
     queryTitle: "Query topic",
     queryObjects: "Query objects",

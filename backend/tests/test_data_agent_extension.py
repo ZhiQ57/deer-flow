@@ -151,8 +151,8 @@ def test_qwen_provider_marks_only_the_last_system_text_block() -> None:
     assert "cache_control" not in payload["messages"][1]
 
 
-def test_query_labels_middleware_stop_ends_the_turn_with_the_artifact() -> None:
-    """next_step=stop exposes the structured labels; the graph exit is tested below."""
+def test_query_labels_middleware_wait_for_user_publishes_the_artifact() -> None:
+    """wait_for_user exposes the labels; real graph routing is tested separately."""
     from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
     middleware = QueryLabelsMiddleware()
@@ -160,7 +160,7 @@ def test_query_labels_middleware_stop_ends_the_turn_with_the_artifact() -> None:
         "publish_intent_labels",
         {
             "labels": {"query_title": "治疗周期排名", "query_type": "排名分析"},
-            "next_step": "stop",
+            "next_step": "wait_for_user",
             "summary": "按治疗周期数排名",
         },
     )
@@ -173,27 +173,27 @@ def test_query_labels_middleware_stop_ends_the_turn_with_the_artifact() -> None:
     assert message.artifact["intent"] == "治疗周期排名"
     assert message.artifact["summary"] == "按治疗周期数排名"
     assert message.artifact["evidence"] == []
-    assert message.artifact["next_step"] == "stop"
+    assert message.artifact["next_step"] == "wait_for_user"
     assert message.artifact["labels"]["query_type"] == "排名分析"
-    assert json.loads(message.content) == {"ok": True, "next_step": "stop"}
+    assert json.loads(message.content) == {"ok": True, "next_step": "wait_for_user", "message": "意图标签已展示，本轮结束，等待用户下一条输入。"}
 
 
-def test_query_labels_middleware_auto_updates_without_stopping_the_turn() -> None:
-    """next_step=auto only updates the message so the graph keeps running."""
+def test_query_labels_middleware_auto_continue_updates_without_stopping_the_turn() -> None:
+    """auto_continue updates the message so the graph keeps running."""
     from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
     middleware = QueryLabelsMiddleware()
     request = _tool_call(
         "publish_intent_labels",
-        {"labels": {"query_title": "患者明细", "query_type": "明细查询"}, "next_step": "auto"},
+        {"labels": {"query_title": "患者明细", "query_type": "明细查询"}, "next_step": "auto_continue"},
     )
 
     message = middleware.wrap_tool_call(request, lambda _: pytest.fail("handler must not run"))
 
     assert isinstance(message, ToolMessage)
-    assert message.artifact["next_step"] == "auto"
+    assert message.artifact["next_step"] == "auto_continue"
     assert message.artifact["labels"]["query_title"] == "患者明细"
-    assert json.loads(message.content) == {"ok": True, "next_step": "auto"}
+    assert json.loads(message.content) == {"ok": True, "next_step": "auto_continue", "message": "意图标签已展示，请继续执行当前任务的下一步。"}
 
 
 def test_integration_human_input_and_journal_keep_clarification_replies() -> None:

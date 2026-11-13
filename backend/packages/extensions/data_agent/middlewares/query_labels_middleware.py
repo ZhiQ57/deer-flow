@@ -28,11 +28,11 @@
     }
   },
   "evidence": [],
-  "next_step": "stop"
+  "next_step": "wait_for_user"
 }
 """
 
-# next_step=stop 时标签卡展示后结束本回合；auto 时继续检索和执行查询。
+# wait_for_user 展示标签后结束本回合并等待用户下一条输入；auto_continue 自动执行下一步。
 
 from __future__ import annotations
 
@@ -54,8 +54,18 @@ from data_agent.tools.query_labels_tool import publish_query_labels_tool
 logger = logging.getLogger(__name__)
 
 _PUBLISH_QUERY_LABELS_TOOL_NAME = "publish_intent_labels"  # 标签发布工具名称
-_NEXT_STEP_VALUES = frozenset({"stop", "auto"})
-_NEXT_STEP_ALIASES = {"auto try again": "auto", "auto_try_again": "auto"}
+_NEXT_STEP_MESSAGES = {
+    "wait_for_user": "意图标签已展示，本轮结束，等待用户下一条输入。",
+    "auto_continue": "意图标签已展示，请继续执行当前任务的下一步。",
+}
+_NEXT_STEP_VALUES = frozenset(_NEXT_STEP_MESSAGES)
+# Historical calls remain readable; new tool results and events use canonical values.
+_NEXT_STEP_ALIASES = {
+    "stop": "wait_for_user",
+    "auto": "auto_continue",
+    "auto try again": "auto_continue",
+    "auto_try_again": "auto_continue",
+}
 
 _QUERY_TYPES = frozenset(
     {
@@ -162,7 +172,7 @@ class QueryLabelsMiddleware(AgentMiddleware):
     @override
     @hook_config(can_jump_to=["end"])
     def before_model(self, state: Mapping[str, Any], runtime: Any) -> dict[str, Any] | None:
-        """标签工具获准执行且返回 stop 后，在再次调用模型前结束本回合。"""
+        """标签返回 wait_for_user 后结束本回合，后续用户输入正常开启下一回合。"""
         return self._stop_after_tool(state)
 
     @override
@@ -186,7 +196,7 @@ class QueryLabelsMiddleware(AgentMiddleware):
             and result.name == _PUBLISH_QUERY_LABELS_TOOL_NAME
             and result.status == "success"
             and isinstance(result.artifact, Mapping)
-            and result.artifact.get("next_step") == "stop"
+            and result.artifact.get("next_step") in ("wait_for_user", "stop")
         ):
             return {"jump_to": "end"}
         return None
@@ -198,7 +208,7 @@ class QueryLabelsMiddleware(AgentMiddleware):
             tool_call_id=tool_call_id or "missing-tool-call-id",
             name=_PUBLISH_QUERY_LABELS_TOOL_NAME,
             status="success",
-            content=json.dumps({"ok": True, "next_step": payload["next_step"]}, ensure_ascii=False),
+            content=json.dumps({"ok": True, "next_step": payload["next_step"], "message": _NEXT_STEP_MESSAGES[payload["next_step"]]}, ensure_ascii=False),
             artifact=payload,
         )
 
@@ -365,16 +375,16 @@ class QueryLabelsMiddleware(AgentMiddleware):
             },
         }
 
-        # 7. 后续执行方式：stop=展示后暂停，auto=自动继续
+        # 7. 发布后的流程：wait_for_user=结束本回合等待输入，auto_continue=自动执行下一步
         raw_next_step = args.get("next_step")
 
         if not isinstance(raw_next_step, str):
-            raise ValueError("next_step 必须是 stop 或 auto。")
+            raise ValueError("next_step 必须是 wait_for_user 或 auto_continue。")
 
         next_step = _NEXT_STEP_ALIASES.get(raw_next_step.strip().lower(), raw_next_step.strip().lower())
 
         if next_step not in _NEXT_STEP_VALUES:
-            raise ValueError("next_step 必须是 stop 或 auto。")
+            raise ValueError("next_step 必须是 wait_for_user 或 auto_continue。")
 
         # 8. 组装最终 Artifact
         summary = args.get("summary")

@@ -130,18 +130,36 @@ describe("QueryIntentCard", () => {
     expect(screen.queryByText("自动通过")).toBeNull();
   });
 
-  it("shows the next_step badge for stop and auto", () => {
-    const { rerender } = render(view(queryIntentArtifact()));
-    expect(screen.getByText("自动继续")).not.toBeNull();
-    expect(screen.queryByText("待确认")).toBeNull();
+  it.each(["zh-CN", "en-US"] as const)(
+    "shows canonical next_step badges in %s",
+    (locale) => {
+      const copy = locale === "zh-CN" ? zhCN.queryIntent : enUS.queryIntent;
+      const { rerender } = render(view(queryIntentArtifact(), { locale }));
+      expect(screen.getByText(copy.autoContinue)).not.toBeNull();
+      expect(screen.queryByText(copy.waitingForUser)).toBeNull();
 
-    const stopping = parseDataQueryLabelsArtifact({
+      const waiting = queryIntentArtifact();
+      waiting.next_step = "wait_for_user";
+      rerender(view(waiting, { locale }));
+      expect(screen.getByText(copy.waitingForUser)).not.toBeNull();
+      expect(screen.queryByText(copy.autoContinue)).toBeNull();
+      expect(screen.queryByText("待确认")).toBeNull();
+      expect(screen.queryByText("Waiting for confirmation")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["stop", "等待用户输入"],
+    ["auto", "自动继续"],
+  ])("renders historical next_step %s as %s", (nextStep, label) => {
+    const parsed = parseDataQueryLabelsArtifact({
       ...queryIntentArtifact(),
-      next_step: "stop",
-    })!;
-    rerender(view(stopping));
-    expect(screen.getByText("待确认")).not.toBeNull();
-    expect(screen.queryByText("自动继续")).toBeNull();
+      next_step: nextStep,
+    });
+    expect(parsed).not.toBeNull();
+    render(view(parsed!));
+    expect(screen.getByText(label)).not.toBeNull();
+    expect(screen.queryByText("待确认")).toBeNull();
   });
 
   it("shows unspecified data without implying unrestricted filters or invented formats", () => {
@@ -179,7 +197,7 @@ describe("QueryIntentCard", () => {
 
   it("localizes static labels, enums, next_step and evidence counts in English", () => {
     const artifact = queryIntentArtifact();
-    artifact.next_step = "stop";
+    artifact.next_step = "wait_for_user";
     artifact.evidence = [{ source: "clinical_metrics" }];
     render(view(artifact, { locale: "en-US" }));
 
@@ -187,7 +205,7 @@ describe("QueryIntentCard", () => {
     expect(detail("Time granularity").getByText("Month")).not.toBeNull();
     expect(detail("Result formats").getByText("Data table")).not.toBeNull();
     expect(detail("Sorting and limit").getByText("Top 10")).not.toBeNull();
-    expect(screen.getByText("Waiting for confirmation")).not.toBeNull();
+    expect(screen.getByText("Waiting for user input")).not.toBeNull();
     expect(screen.getByText("1 query evidence item linked")).not.toBeNull();
     expect(screen.queryByText(zhCN.queryIntent.queryTitle)).toBeNull();
   });
@@ -198,9 +216,7 @@ describe("QueryIntentCard", () => {
     expect(screen.getByText("排序查询")).not.toBeNull();
     expect(screen.getByText("地区: 华东", { exact: false })).not.toBeNull();
     expect(screen.getByText("(数据库口径)")).not.toBeNull();
-    expect(
-      screen.getByText(zhCN.queryIntent.waitingForConfirmation),
-    ).not.toBeNull();
+    expect(screen.getByText(zhCN.queryIntent.waitingForUser)).not.toBeNull();
     expect(screen.queryByText("存在未消歧义，需要人工审批")).toBeNull();
   });
 
@@ -230,9 +246,10 @@ describe("QueryIntentCard", () => {
     expect(text.startsWith("[意图标签修改请求]")).toBe(true);
     expect(text).toContain("- 查询主题：COS统计 → IVF 统计");
     expect(text).not.toContain("- 查询对象：");
-    expect(text).toContain(
-      "请按修改请求重新发布完整意图标签；除非我明确要求继续查询，否则 next_step 使用 stop。",
-    );
+    expect(text).toContain("根据当前用户意图选择 next_step");
+    expect(text).toContain("wait_for_user");
+    expect(text).toContain("auto_continue");
+    expect(text).not.toMatch(/除非|否则|确认|审批|\bstop\b/);
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "提交修改" })).toBeNull(),
     );

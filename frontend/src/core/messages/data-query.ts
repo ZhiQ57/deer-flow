@@ -12,7 +12,8 @@ export type QueryIntentLabel = {
 
 export type QueryIntentEvidence = Record<string, unknown>;
 
-export type QueryIntentNextStep = "stop" | "auto";
+/** After labels: finish the turn and wait for input, or do the next step automatically. */
+export type QueryIntentNextStep = "wait_for_user" | "auto_continue";
 
 export const QUERY_TYPES = [
   "明细查询",
@@ -305,26 +306,23 @@ function parseEvidence(value: unknown): QueryIntentEvidence | null {
 }
 
 function parseNextStep(value: unknown): QueryIntentNextStep | null {
-  return value === "stop" || value === "auto" ? value : null;
+  if (value === "wait_for_user" || value === "stop") return "wait_for_user";
+  if (value === "auto_continue" || value === "auto") return "auto_continue";
+  return null;
 }
 
-/**
- * Map the removed `approval.required` flag of historical artifacts.
- *
- * Old threads keep their persisted labels; only the approval policy is
- * translated into the new flow control, never rendered as an approval card.
- */
+/** Read the removed `approval.required` flag as the corresponding next step. */
 function legacyApprovalNextStep(value: unknown): QueryIntentNextStep | null {
   if (!isRecord(value) || typeof value.required !== "boolean") return null;
-  return value.required ? "stop" : "auto";
+  return value.required ? "wait_for_user" : "auto_continue";
 }
 
-/** Resolve `next_step`, falling back to stop for malformed or absent values. */
+/** Resolve `next_step`, displaying waiting for input when absent or malformed. */
 function resolveNextStep(value: Record<string, unknown>): QueryIntentNextStep {
   if (value.next_step !== undefined) {
-    return parseNextStep(value.next_step) ?? "stop";
+    return parseNextStep(value.next_step) ?? "wait_for_user";
   }
-  return legacyApprovalNextStep(value.approval) ?? "stop";
+  return legacyApprovalNextStep(value.approval) ?? "wait_for_user";
 }
 
 function parseStringList(value: unknown): string[] | null {
@@ -469,10 +467,10 @@ export function parseDataQueryLabelsArtifact(
 /**
  * Parse the `publish_intent_labels` ToolMessage content.
  *
- * The artifact carries the full labels; the content repeats the flow control
- * as `{"ok": true, "next_step": "stop" | "auto"}`. An unknown `next_step`
- * degrades to `stop` so a malformed result can never trigger an unrequested
- * query continuation.
+ * The artifact carries the full labels; the content repeats the next step as
+ * `{"ok": true, "next_step": "wait_for_user" | "auto_continue"}`. Historical
+ * `stop`/`auto` values are normalized, and missing or unknown values display
+ * waiting for user input.
  */
 export function parseDataQueryLabelsContent(
   value: unknown,
@@ -484,7 +482,7 @@ export function parseDataQueryLabelsContent(
   if (!isRecord(payload) || payload.ok !== true) return null;
   return {
     ok: true,
-    next_step: parseNextStep(payload.next_step) ?? "stop",
+    next_step: parseNextStep(payload.next_step) ?? "wait_for_user",
   };
 }
 
@@ -698,7 +696,7 @@ export function buildIntentRevisionRequest(
     "[意图标签修改请求]",
     ...changes,
     "",
-    "请按修改请求重新发布完整意图标签；除非我明确要求继续查询，否则 next_step 使用 stop。",
+    "请按修改请求重新发布完整意图标签，并根据当前用户意图选择 next_step：wait_for_user 表示展示后结束本轮、等待用户输入；auto_continue 表示展示后自动执行下一步。",
   ].join("\n");
 }
 

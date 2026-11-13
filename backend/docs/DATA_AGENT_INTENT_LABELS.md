@@ -27,16 +27,16 @@ DataAgent 将自然语言报表需求发布为七类意图标签。用户可以�
 
 | 值 | 行为 |
 | --- | --- |
-| `stop` | 标签卡展示后结束本回合，等待用户确认或修改；不检索、不执行 SQL |
-| `auto` | 模型判断无需人类干预，发布后自动继续检索、生成并执行只读查询，给出真实结果 |
+| `wait_for_user` | 展示标签后结束本回合，等待用户任意下一条输入 |
+| `auto_continue` | 展示标签后由模型自动执行下一步，例如继续检索、生成并执行只读查询，给出真实结果 |
 
-`next_step` 不是审批开关。卡片首行徽标显示「待确认」或「自动继续」；历史 artifact 中的旧 `approval.required` 仅映射为 `stop`/`auto`，不再渲染旧审批组件。
+`next_step` 只控制展示后的流程，不表示审批或权限选择，也不增加确认步骤。`wait_for_user` 等待的可以是补充条件、修改需求、新问题或继续执行的要求，无需特定的确认或审批答复。卡片显示等待用户输入或自动继续；历史 artifact 中的旧 `approval.required` 在前端读取时映射为 `wait_for_user`/`auto_continue`，不再渲染旧审批组件。
 
 ### 编辑与修改请求
 
 七类区域各自提供编辑按钮：查询主题为文本；查询对象、业务指标、分析维度、筛选条件、排序为逐行文本；查询类型、时间粒度、结果展示形式为选择项；日期为日期输入；数量限制为正整数。卡片在本地保存草稿，有改动时可提交。
 
-提交后，前端把原值与新值封装为可见的用户消息「意图标签修改请求」，明确要求按修改内容重新发布完整标签，并默认 `next_step=stop`（除非用户明确要求继续查询）。该消息是一次新的会话请求，不是隐藏审批响应；DataAgent 重新发布标签后仍由用户确认。
+提交后，前端把原值与新值封装为可见的用户消息「意图标签修改请求」，要求按修改内容重新发布完整标签，并根据当前用户意图选择 `next_step`：只修改或展示标签时使用 `wait_for_user`，要求继续处理时使用 `auto_continue`。该消息是普通会话请求；重新发布标签不会增加用户确认步骤。
 
 ## 分层业务提示词
 
@@ -57,7 +57,7 @@ Gateway 对最终选中的、具有 DataAgent 能力的 `data-agent` lead 运行
 
 ## 工具与消息合同
 
-模型调用 `publish_intent_labels`，其 `labels` 参数是一个对象，另有必填 `next_step`（`stop`/`auto`）和可选 `summary`：
+模型调用 `publish_intent_labels`，其 `labels` 参数是一个对象，另有必填 `next_step`（`wait_for_user`/`auto_continue`）和可选 `summary`。工具 schema 仅公布这两个规范值：
 
 ```json
 {
@@ -84,13 +84,15 @@ Gateway 对最终选中的、具有 DataAgent 能力的 `data-agent` lead 运行
     }
   },
   "summary": "统计 2026 年 1 月 IVF/ICSI-ET 的 COS 业务指标",
-  "next_step": "stop"
+  "next_step": "wait_for_user"
 }
 ```
 
-未知列表使用 `[]`，未知可选值使用 `null`。中间件验证参数，将规范化快照 `{intent, summary, labels, evidence, next_step}` 保存在 `ToolMessage.artifact` 中，并发出 `data_query_labels` 自定义事件。事件的 `tool_call_id` 和 `message_id` 与持久化消息关联；前端实时显示后，以同 ID 的持久化消息替换，避免重复卡片。刷新会话后从持久化 artifact 恢复。中间件只识别工具名 `publish_intent_labels`；历史 artifact 的 `approval` 字段由前端在读取时映射为 `next_step`（`required: true` → `stop`，否则 `auto`）。
+未知列表使用 `[]`，未知可选值使用 `null`。中间件验证参数，将规范化快照 `{intent, summary, labels, evidence, next_step}` 保存在 `ToolMessage.artifact` 中，并发出 `data_query_labels` 自定义事件。事件的 `tool_call_id` 和 `message_id` 与持久化消息关联；前端实时显示后，以同 ID 的持久化消息替换，避免重复卡片。刷新会话后从持久化 artifact 恢复。中间件只拦截当前注册的 `publish_intent_labels` 工具。
 
-标签工具先经过宿主的工具声明过滤和执行时授权检查。成功发布后，`stop` 在再次调用模型前结束本回合；`auto` 则继续到下一模型步骤。未经授权或未注册的工具不会发布标签。参数错误返回可修复的错误消息，不写入标签状态、不发出卡片事件。原生 `ask_clarification` 由宿主内置工具提供，并由原生澄清中间件中断和恢复，不经过 DataAgent 的旧审批中间件。仅展示标签无需检索器或数据库连接；实际查询仍取决于当前运行已提供、已授权的检索和执行工具。
+历史兼容仅用于读取与运行：旧调用参数 `stop` 归一化为 `wait_for_user`；`auto`、`auto try again` 和 `auto_try_again` 归一化为 `auto_continue`。新工具结果、artifact 和流式事件始终输出规范值。成功的 `ToolMessage.content` 仅包含 `ok`、`next_step` 和 `message`：等待时说明「意图标签已展示，本轮结束，等待用户下一条输入。」，自动继续时说明「意图标签已展示，请继续执行当前任务的下一步。」；artifact 仍只保存标签快照，不重复状态说明。失败仍返回 `ok: false` 和具体错误。回合结束逻辑仍能读取历史 `next_step=stop` artifact；历史 `auto` artifact 保持继续执行。前端读取旧 artifact 时，也将 `stop`/`auto` 映射为新值，并将旧 `approval.required: true` 映射为 `wait_for_user`，否则为 `auto_continue`。
+
+标签工具保留宿主正常的工具声明过滤和执行时检查；`next_step` 不参与权限判断。成功发布后，`wait_for_user` 在再次调用模型前结束本回合，用户下一条普通输入正常开启下一回合，不创建审批中断；`auto_continue` 继续到下一模型步骤。未经授权或未注册的工具不会发布标签。参数错误返回可修复的错误消息，不写入标签状态、不发出卡片事件。原生 `ask_clarification` 由宿主内置工具提供，并由原生澄清中间件中断和恢复，不经过 DataAgent 的旧审批中间件。仅展示标签无需检索器或数据库连接；实际查询使用当前运行已提供的检索和执行工具。
 
 ## 验证
 

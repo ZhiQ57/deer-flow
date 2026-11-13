@@ -17,7 +17,7 @@ export const zhCN: Translations = {
   queryIntent: {
     title: "已识别出您的意图标签",
     description: "根据您的需求，已整理以下查询信息。",
-    waitingForConfirmation: "待确认",
+    waitingForUser: "等待用户输入",
     autoContinue: "自动继续",
     queryTitle: "查询主题",
     queryObjects: "查询对象",

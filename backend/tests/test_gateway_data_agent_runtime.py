@@ -74,7 +74,7 @@ class RuntimeAuthorizationProvider(RbacAuthorizationProvider):
     def authorize(self, request):
         self.calls.append(("authorize", request.resource, (request.principal.user_id, request.target)))
         if self.deny_execution and request.resource == "tool" and request.target == _LABEL_TOOL:
-            return AuthzDecision(allow=False, reasons=[AuthzReason(code="test.labels_denied")])
+            return AuthzDecision(allow=False, reasons=[AuthzReason(code="test.labels_denied", message="Intentional denial in the authorization regression test.")])
         return super().authorize(request)
 
 
@@ -103,7 +103,7 @@ def _label_result_content(message: dict[str, Any]) -> dict[str, Any] | None:
         content = json.loads(text)
     except json.JSONDecodeError:
         return None
-    if isinstance(content, dict) and content.get("ok") is True and content.get("next_step") in {"stop", "auto"}:
+    if isinstance(content, dict) and content.get("ok") is True and content.get("next_step") in {"wait_for_user", "auto_continue"}:
         return content
     return None
 
@@ -114,7 +114,7 @@ class _ProviderTransport:
     def __init__(self):
         self.requests: list[dict[str, Any]] = []
         self.force_tool_call = False
-        self.next_step = "auto"
+        self.next_step = "auto_continue"
         self.clarification_first = False
         self._clarification_served = False
 
@@ -339,7 +339,7 @@ def _assert_data_agent_prompt(prompt: str) -> None:
 @pytest.mark.parametrize("checkpoint_mode,route", [("full", "assistant"), ("delta", "context")])
 def test_data_agent_labels_stream_and_survive_checkpoint_reload(runtime, checkpoint_mode, route):
     runtime.config.database.checkpoint_channel_mode = checkpoint_mode
-    runtime.provider.next_step = "auto"
+    runtime.provider.next_step = "auto_continue"
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
         _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
@@ -348,13 +348,16 @@ def test_data_agent_labels_stream_and_survive_checkpoint_reload(runtime, checkpo
         custom = _label_events(events)
         assert len(custom) == 1
         assert custom[0]["labels"]["labels"] == _LABELS
-        assert custom[0]["labels"]["next_step"] == "auto"
+        assert custom[0]["labels"]["next_step"] == "auto_continue"
         assert custom[0]["tool_call_id"] == "call_labels_runtime"
         declared = _tool_names(runtime.provider.requests[0])
         assert {_LABEL_TOOL, _CLARIFICATION_TOOL} <= declared
         assert _RETIRED_APPROVAL_TOOL not in declared
+        label_schema = next(tool["function"]["parameters"] for tool in runtime.provider.requests[0]["tools"] if tool["function"]["name"] == _LABEL_TOOL)
+        assert label_schema["properties"]["next_step"]["enum"] == ["wait_for_user", "auto_continue"]
+        assert "next_step" in label_schema["required"]
         assert len(runtime.provider.requests) == 2
-        assert _label_results(runtime.provider.requests[1]) == [{"ok": True, "next_step": "auto"}]
+        assert _label_results(runtime.provider.requests[1]) == [{"ok": True, "next_step": "auto_continue", "message": "意图标签已展示，请继续执行当前任务的下一步。"}]
         for payload in runtime.provider.requests:
             prompt = _system_prompt(payload)
             _assert_data_agent_prompt(prompt)
@@ -366,8 +369,8 @@ def test_data_agent_labels_stream_and_survive_checkpoint_reload(runtime, checkpo
         assert len(labels) == 1
         assert labels[0]["status"] == "success"
         assert labels[0]["artifact"] == custom[0]["labels"]
-        assert labels[0]["artifact"]["next_step"] == "auto"
-        assert json.loads(labels[0]["content"]) == {"ok": True, "next_step": "auto"}
+        assert labels[0]["artifact"]["next_step"] == "auto_continue"
+        assert json.loads(labels[0]["content"]) == {"ok": True, "next_step": "auto_continue", "message": "意图标签已展示，请继续执行当前任务的下一步。"}
         assert labels[0]["id"] == custom[0]["message_id"]
         history = client.post(f"/api/threads/{thread_id}/history", json={"limit": 10}, headers=headers)
         assert history.status_code == 200, history.text
@@ -379,13 +382,14 @@ def test_data_agent_labels_stream_and_survive_checkpoint_reload(runtime, checkpo
         assert runtime.config.extensions.middlewares == []
 
 
-def test_data_agent_stop_ends_the_turn_before_a_second_model_request(runtime):
-    """An authorized stop publishes once and ends without another model request."""
+@pytest.mark.parametrize("next_step", ["wait_for_user", "stop"])
+def test_data_agent_wait_ends_the_turn_before_a_second_model_request(runtime, next_step):
+    """Canonical and historical waiting calls end; any next user input starts a turn."""
     from deerflow.config.authorization_config import AuthorizationConfig
 
     policy = {"tools": {"allow": "*", "deny": []}}
     runtime.config.authorization = AuthorizationConfig.model_validate({"enabled": True, "provider": {"use": f"{__name__}:RuntimeAuthorizationProvider", "config": {"roles": {"user": policy, "admin": policy}}}})
-    runtime.provider.next_step = "stop"
+    runtime.provider.next_step = next_step
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
         _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
@@ -395,43 +399,46 @@ def test_data_agent_stop_ends_the_turn_before_a_second_model_request(runtime):
         assert len(runtime.provider.requests) == 1
         custom = _label_events(events)
         assert len(custom) == 1
-        assert custom[0]["labels"]["next_step"] == "stop"
+        assert custom[0]["labels"]["next_step"] == "wait_for_user"
         state = _state(client, thread_id)
         labels = _tool_messages(state, _LABEL_TOOL)
         assert len(labels) == 1
-        assert labels[0]["artifact"]["next_step"] == "stop"
-        assert json.loads(labels[0]["content"]) == {"ok": True, "next_step": "stop"}
+        assert labels[0]["artifact"]["next_step"] == "wait_for_user"
+        assert json.loads(labels[0]["content"]) == {"ok": True, "next_step": "wait_for_user", "message": "意图标签已展示，本轮结束，等待用户下一条输入。"}
         assert not any(message.get("type") == "ai" and message.get("content") == _FINAL_ANSWER for message in state["values"]["messages"])
 
-        _, followup_events = _stream_run(client, headers, thread_id=thread_id, assistant_id="data-agent")
+        followup = "换个问题：什么是COS？"
+        _, followup_events = _stream_run(client, headers, thread_id=thread_id, assistant_id="data-agent", messages=[{"role": "user", "content": followup}])
         assert len(runtime.provider.requests) == 2
+        assert any(message.get("role") == "user" and followup in (message.get("content") or "") for message in runtime.provider.requests[1]["messages"])
         assert not _label_events(followup_events)
         assert any(message.get("type") == "ai" and message.get("content") == _FINAL_ANSWER for message in _state(client, thread_id)["values"]["messages"])
 
 
-def test_data_agent_auto_continues_with_the_label_tool_message(runtime):
-    """next_step=auto must feed the label result back to the model and finish the turn."""
-    runtime.provider.next_step = "auto"
+@pytest.mark.parametrize("next_step", ["auto_continue", "auto", "auto try again"])
+def test_data_agent_auto_continues_with_the_label_tool_message(runtime, next_step):
+    """Runtime aliases feed canonical results back to the model without a pause."""
+    runtime.provider.next_step = next_step
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
         _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
         thread_id, events = _stream_run(client, headers, assistant_id="data-agent")
 
         assert len(runtime.provider.requests) == 2
-        assert _label_results(runtime.provider.requests[1]) == [{"ok": True, "next_step": "auto"}]
+        assert _label_results(runtime.provider.requests[1]) == [{"ok": True, "next_step": "auto_continue", "message": "意图标签已展示，请继续执行当前任务的下一步。"}]
         tool_messages = [message for message in runtime.provider.requests[1]["messages"] if message.get("role") == "tool"]
         assert [message["tool_call_id"] for message in tool_messages] == ["call_labels_runtime"]
         custom = _label_events(events)
-        assert len(custom) == 1 and custom[0]["labels"]["next_step"] == "auto"
+        assert len(custom) == 1 and custom[0]["labels"]["next_step"] == "auto_continue"
         state = _state(client, thread_id)
-        assert _tool_messages(state, _LABEL_TOOL)[0]["artifact"]["next_step"] == "auto"
+        assert _tool_messages(state, _LABEL_TOOL)[0]["artifact"]["next_step"] == "auto_continue"
         assert any(message.get("type") == "ai" and message.get("content") == _FINAL_ANSWER for message in state["values"]["messages"])
 
 
 def test_data_agent_native_clarification_interrupts_then_resumes(runtime):
     """The native ask_clarification card pauses the turn and the answer resumes it."""
     runtime.provider.clarification_first = True
-    runtime.provider.next_step = "auto"
+    runtime.provider.next_step = "auto_continue"
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
         _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
@@ -467,11 +474,11 @@ def test_data_agent_native_clarification_interrupts_then_resumes(runtime):
         resumed_prompt = runtime.provider.requests[1]
         assert any(message.get("role") == "user" and "移植周期数" in (message.get("content") or "") for message in resumed_prompt["messages"])
         custom = _label_events(resumed_events)
-        assert len(custom) == 1 and custom[0]["labels"]["next_step"] == "auto"
+        assert len(custom) == 1 and custom[0]["labels"]["next_step"] == "auto_continue"
         final_state = _state(client, thread_id)
         resumed_labels = _tool_messages(final_state, _LABEL_TOOL)
         assert len(resumed_labels) == 1
-        assert resumed_labels[0]["artifact"]["next_step"] == "auto"
+        assert resumed_labels[0]["artifact"]["next_step"] == "auto_continue"
         assert _tool_messages(final_state, _CLARIFICATION_TOOL)
         assert any(message.get("type") == "ai" and message.get("content") == _FINAL_ANSWER for message in final_state["values"]["messages"])
 
@@ -533,11 +540,11 @@ def test_native_factory_respects_context_priority_and_lead_only_scope(runtime, c
     assert runtime.config.extensions.middlewares == []
 
 
-def test_guardrail_denies_stop_before_labels_are_published(runtime):
+def test_guardrail_denies_wait_for_user_before_labels_are_published(runtime):
     from deerflow.config.guardrails_config import GuardrailsConfig
 
     runtime.config.guardrails = GuardrailsConfig.model_validate({"enabled": True, "provider": {"use": "deerflow.guardrails.builtin:AllowlistProvider", "config": {"denied_tools": [_LABEL_TOOL]}}})
-    runtime.provider.next_step = "stop"
+    runtime.provider.next_step = "wait_for_user"
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
         _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
@@ -551,7 +558,7 @@ def test_guardrail_denies_stop_before_labels_are_published(runtime):
 
 
 @pytest.mark.parametrize("denial_layer", ["declaration", "execution"])
-@pytest.mark.parametrize("next_step", ["stop", "auto"])
+@pytest.mark.parametrize("next_step", ["wait_for_user", "auto_continue"])
 def test_native_authorization_blocks_data_agent_publication(runtime, denial_layer, next_step):
     from deerflow.config.authorization_config import AuthorizationConfig
 
