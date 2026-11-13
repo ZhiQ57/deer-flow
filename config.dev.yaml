@@ -1,4 +1,4 @@
-config_version: 43
+config_version: 66
 log_level: info
 logging:
   enhance:
@@ -242,6 +242,8 @@ sandbox:
   read_file_output_max_chars: 50000
   ls_output_max_chars: 20000
   bash_command_timeout: 600
+  prewarm: false
+  prewarm_max_concurrent: 1
 subagents:
   timeout_seconds: 1800
   agents:
@@ -383,6 +385,8 @@ memory:
     consolidation_min_facts: 8
     consolidation_max_groups_per_cycle: 3
     consolidation_max_sources: 8
+    retrieval_index_path: ''
+    max_wait_seconds: 300
 agents_api:
   enabled: true
 skill_evolution:
@@ -404,6 +408,7 @@ run_events:
   backend: db
   max_trace_content: 10240
   track_token_usage: true
+  producer_fencing: 'off'
 scheduler:
   enabled: false
   poll_interval_seconds: 5
@@ -413,6 +418,8 @@ scheduler:
   multi_instance: false
   queue_timeout_seconds: 3600
   recursion_limit: 10000
+  tool_enabled: false
+  max_concurrent_runs_per_user: 2
 stream_bridge:
   type: redis
   redis_url: redis://127.0.0.1:7379/0
@@ -463,7 +470,6 @@ run_ownership:
   heartbeat_enabled: false
 authorization:
   enabled: false
-
 plugins:
 - name: demo
   package: deerflow-extension-demo
@@ -471,3 +477,59 @@ plugins:
   enabled: true
   required: false
   config: {}
+knowledge_base:
+  enabled: false
+  scope_selection_enabled: false
+tool_artifacts:
+  enabled: true
+  max_entries: 100
+  detect_refs_in_text: true
+  inject_model_context: true
+  resolve_handles_in_args: true
+pii_redaction:
+  enabled: false
+harness_guard:
+  enabled: true
+  write_verify_syntax: false
+  block_on_syntax_error: true
+  targeted_hints_enabled: true
+  max_repeated_error_signatures: 2
+  detect_alternating_loops: true
+  max_loop_history: 20
+  max_tracked_scopes: 1000
+projects:
+  instructions_max_bytes: 8192
+  shelf_index_max_entries: 50
+  shelf_index_max_bytes: 4096
+  trash_retention_days: 30
+  summaries_enabled: true
+  summary_max_bytes: 256
+  summary_concurrency: 2
+  summary_queue_size: 32
+  summary_timeout_seconds: 60
+  search_max_chars_per_document: 1000000
+  search_max_total_chars: 8000000
+hitl_approval:
+  enabled: false
+  tools: []
+  default_mode: ask
+  allowed_modes:
+  - ask
+  - auto
+  review_unknown_tools: true
+  allow_tools: []
+  deny_tools: []
+  always_ask_tools: []
+  reviewer_model: null
+  reviewer_timeout_seconds: 30
+  reviewer_max_input_bytes: 65536
+  max_payload_bytes: 524288
+  child_approval_timeout_seconds: 300
+  non_interactive: deny
+  max_actions: 32
+blob_storage:
+  enabled: false
+  backend: local_fs
+  backend_config: {}
+deployment:
+  multi_instance: false
