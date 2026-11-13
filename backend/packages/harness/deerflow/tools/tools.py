@@ -38,7 +38,6 @@ BUILTIN_TOOLS = [
     present_shared_artifact,
     ask_clarification_tool,
     review_skill_package,
-    # DataAgent 标签、审批和实体抽取工具由已安装扩展按实例动态装配，不注册到全局工具面。
 ]
 
 SUBAGENT_TOOLS = [

@@ -18,7 +18,6 @@ Usage:
 import asyncio
 import concurrent.futures
 import copy
-import json
 import logging
 import mimetypes
 import os
@@ -37,7 +36,6 @@ from langchain_core.runnables import RunnableConfig
 from deerflow.agents.lead_agent.agent import _authorize_model_name, build_middlewares
 from deerflow.agents.lead_agent.prompt import apply_prompt_template, get_enabled_skills_for_config, has_bash_tool
 from deerflow.agents.middlewares.tool_declarations import layer_one_outcome, narrow_declared_tools, verify_declared_tool_view
-from deerflow.agents.service_agent.registry import resolve_service_ability_safely
 from deerflow.agents.thread_state import get_thread_state_schema, normalize_middleware_state_schemas
 from deerflow.authz.principal import build_principal_from_context
 from deerflow.config.agents_config import AGENT_NAME_PATTERN, load_agent_config
@@ -360,13 +358,8 @@ class DeerFlowClient:
                 self._loaded_agent_config = agent_config
         memory_enabled = getattr(agent_config, "memory_enabled", True) is not False
         mcp_plugins = getattr(agent_config, "mcp_plugins", None)
-        allowed_subagents = getattr(agent_config, "allowed_subagents", None) if agent_config is not None else None
         # Delegation reads this run's metadata, including when the graph is cached.
         config.setdefault("metadata", {})["mcp_plugins"] = mcp_plugins
-        # None means "no agent-level policy"; leave the key absent so the
-        # official metadata contract stays unchanged for unrestricted agents.
-        if allowed_subagents is not None:
-            config["metadata"]["allowed_subagents"] = list(allowed_subagents)
 
         authorization_identity = None
         if self._app_config.authorization.enabled:
@@ -383,39 +376,16 @@ class DeerFlowClient:
                 principal.is_internal,
                 copy.deepcopy(principal.attributes),
             )
-
-        # 嵌入式客户端保留可选 service ability 扩展；普通 custom-agent 的子代理权限
-        # 统一使用官方 allowed_subagents。
-        service_ability = resolve_service_ability_safely(getattr(agent_config, "service_ability", None) if agent_config is not None else None)
-
-        # custom-agent 显式声明非空 allowed_subagents 即开启委派；显式空列表为硬拒绝。
-        requested_subagent_enabled = cfg.get("subagent_enabled", False)
-        if allowed_subagents is not None:
-            requested_subagent_enabled = bool(allowed_subagents)
-        subagent_enabled = bool(requested_subagent_enabled and allowed_subagents != [])
-        cfg["subagent_enabled"] = subagent_enabled
-        sql_subagent_allowed = bool(service_ability is not None and allowed_subagents is not None and service_ability.config.sql_subagent_name in allowed_subagents)
-        service_ability_cache_config = service_ability.config.model_dump(mode="json") if service_ability is not None else None
-        service_ability_runtime_metadata = service_ability.public_metadata() if service_ability is not None else None
-        runtime_context = config.setdefault("context", {})
-        if isinstance(runtime_context, dict):
-            runtime_context["subagent_enabled"] = subagent_enabled
-            if service_ability_runtime_metadata is not None:
-                # ADD: 仅注入脱敏能力投影和服务端 allowlist 判定，不能把 DSN 配置或 Secret 引用带入工具上下文。
-                runtime_context["data_query_service_ability"] = service_ability_runtime_metadata
-                runtime_context["data_query_sql_subagent_allowed"] = sql_subagent_allowed
         key = (
             cfg.get("model_name"),
             cfg.get("thinking_enabled"),
             cfg.get("is_plan_mode"),
-            subagent_enabled,
+            cfg.get("subagent_enabled"),
             cfg.get("max_concurrent_subagents"),
             cfg.get("max_total_subagents"),
             self._agent_name,
             memory_enabled,
             frozenset(mcp_plugins) if mcp_plugins is not None else None,
-            json.dumps(service_ability_cache_config, ensure_ascii=False, sort_keys=True, default=str) if service_ability_cache_config is not None else None,
-            frozenset(allowed_subagents) if allowed_subagents is not None else None,
             frozenset(self._available_skills) if self._available_skills is not None else None,
             self._checkpoint_channel_mode,
             self._checkpoint_snapshot_frequency,
@@ -477,6 +447,7 @@ class DeerFlowClient:
             candidate_skill_names=candidate_skill_names,
             authorization=skill_authorization,
         )
+        subagent_enabled = cfg.get("subagent_enabled", False)
         from deerflow.config.subagents_config import effective_subagent_concurrency, effective_total_subagents_per_run
 
         # Lightweight integrations and older tests may construct a client via
@@ -496,10 +467,6 @@ class DeerFlowClient:
         max_total_subagents = effective_total_subagents_per_run(cfg.get("max_total_subagents"), self._app_config)
 
         tools = self._get_tools(model_name=model_name, subagent_enabled=subagent_enabled, mcp_plugins=mcp_plugins)
-        if service_ability is not None:
-            # ADD: 嵌入式 DataAgent 与 Gateway 使用相同的 SQLRAG 工具收敛规则。
-            tools = service_ability.filter_tools(tools)
-            tools.extend(service_ability.build_tools())
 
         # Add framework-provided tools before authorization so Layer 1 sees
         # every capability that can become model-visible.
@@ -532,9 +499,6 @@ class DeerFlowClient:
         )
         layer_one = layer_one_outcome([*tools, *late_tools], authorized_tools)
         tools = [tool for tool in authorized_tools if id(tool) in configured_tool_ids]
-        if service_ability is not None:
-            # ADD: 授权策略移除唯一 SQLRAG 工具时拒绝继续装配。
-            tools = service_ability.filter_tools(tools)
         late_tools = [tool for tool in authorized_tools if id(tool) not in configured_tool_ids]
         final_tools, deferred_setup = assemble_deferred_tools(tools, enabled=self._app_config.tool_search.enabled)
         final_tools.extend(late_tools)
@@ -557,7 +521,6 @@ class DeerFlowClient:
                 deferred_setup=deferred_setup,
                 mcp_routing_middleware=mcp_routing_middleware,
                 user_id=effective_user_id,
-                service_ability=service_ability,
                 authorization_provider=_authz_provider,
                 skill_authorization=skill_authorization,
                 subagent_execution_capacity=subagent_execution_capacity,
@@ -589,7 +552,6 @@ class DeerFlowClient:
                 agent_name=self._agent_name,
                 available_skills=available_skills,
                 app_config=self._app_config,
-                allowed_subagents=allowed_subagents,
                 deferred_names=deferred_setup.deferred_names,
                 mcp_routing_hints_section=mcp_routing_hints_section,
                 user_id=effective_user_id,

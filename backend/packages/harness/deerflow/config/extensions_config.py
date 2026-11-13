@@ -248,10 +248,6 @@ class McpServerConfig(BaseModel):
         allow_inf_nan=False,
         description=("Timeout in seconds for individual stdio MCP tool calls and durable-task calls on every transport. Other HTTP/SSE tools use transport-level timeouts. None means no call-level timeout."),
     )
-    tool_name_prefix: bool = Field(
-        default=True,
-        description="Whether exposed MCP tool names are prefixed with the server name. Disable only when the server guarantees globally unique tool names.",
-    )
     session_init_timeout: float | None = Field(
         default=DEFAULT_MCP_SESSION_INIT_TIMEOUT,
         gt=0,

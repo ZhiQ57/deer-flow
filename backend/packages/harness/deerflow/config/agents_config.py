@@ -11,7 +11,7 @@ import logging
 import re
 import unicodedata
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
@@ -239,8 +239,6 @@ class AgentConfig(BaseModel):
     # Per-agent reasoning-effort default for models that support it. None = do
     # not override (a request-supplied reasoning_effort still wins over this).
     reasoning_effort: Literal["low", "medium", "high"] | None = None
-    # ADD: 可扩展的定制业务能力配置
-    service_ability: dict[str, Any] | None = None
     # Disable every memory path for stateless execution-oriented agents while
     # preserving the global memory configuration for all other agents.
     memory_enabled: bool = True

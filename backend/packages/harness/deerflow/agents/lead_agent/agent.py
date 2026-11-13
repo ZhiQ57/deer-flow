@@ -52,7 +52,6 @@ from deerflow.agents.middlewares.token_usage_middleware import CompletedSubagent
 from deerflow.agents.middlewares.tool_declarations import layer_one_outcome, narrow_declared_tools, verify_declared_tool_view
 from deerflow.agents.middlewares.tool_error_handling_middleware import build_lead_runtime_middlewares
 from deerflow.agents.middlewares.view_image_middleware import ViewImageMiddleware
-from deerflow.agents.service_agent.registry import ServiceAbilityAdapter, resolve_nested_service_ability_safely
 from deerflow.agents.task_continuity.tools import append_task_continuity_tools
 from deerflow.agents.thread_state import get_thread_state_schema, normalize_middleware_state_schemas
 from deerflow.authz.principal import build_principal_from_context
@@ -83,7 +82,6 @@ from deerflow.tracing import build_tracing_callbacks
 logger = logging.getLogger(__name__)
 
 _BOOTSTRAP_SKILL_NAMES = {"bootstrap"}
-
 
 # Channels whose inbound messages originate from untrusted external
 # commenters (anyone on a GitHub repo, etc.) and whose run context is
@@ -498,7 +496,6 @@ def build_middlewares(
     mcp_routing_middleware: AgentMiddleware | None = None,
     user_id: str | None = None,
     authorization_provider=None,
-    service_ability: ServiceAbilityAdapter | None = None,
     skill_authorization=None,
     extensions=None,
     subagent_execution_capacity: int | None = None,
@@ -529,7 +526,6 @@ def build_middlewares(
             to ``SkillActivationMiddleware`` so it can resolve per-user custom skills.
         authorization_provider: Provider already resolved for assembly-time
             filtering. Reused by the execution-time authorization middleware.
-        service_ability: 可选的业务能力适配器；其 middleware 在终端响应守卫之前注入。
         skill_authorization: Provider + principal already resolved for the
             skill visibility filter. Passed through to
             ``SkillActivationMiddleware`` so explicit slash activation also
@@ -642,14 +638,6 @@ def build_middlewares(
     todo_list_middleware = _create_todo_list_middleware(is_plan_mode)
     if todo_list_middleware is not None:
         middlewares.append(todo_list_middleware)
-
-    # ADD: 按 service_ability 动态加载定制化 middleware.
-    agent_name = validate_agent_name(cfg.get("agent_name"))  # cfg.get("agent_name")可读取配置的智能体名称
-    is_bootstrap = cfg.get("is_bootstrap", False)
-    if service_ability is None and not is_bootstrap and agent_name:
-        agent_config = load_agent_config(agent_name, user_id=user_id) if user_id is not None else load_agent_config(agent_name)
-        # 解析 service_ability 配置参数
-        service_ability = resolve_nested_service_ability_safely(agent_config if agent_config else None)
 
     # Add TokenUsageMiddleware when token_usage tracking is enabled
     if resolved_app_config.token_usage.enabled:
@@ -765,10 +753,6 @@ def build_middlewares(
     configured_middlewares = load_configured_extension_middlewares(resolved_app_config, scope="lead")
     if configured_middlewares:
         middlewares.extend(configured_middlewares)
-
-    # ADD: 将 service ability 放入现有业务扩展槽，保持默认 middleware 链和末端 Clarification 不变。
-    if service_ability is not None:
-        middlewares.extend(service_ability.build_middlewares())
 
     # LLMErrorHandlingMiddleware gives a run one model-boundary retry for a true
     # empty stop. Keep a terminal fallback for post-tool responses that still have
@@ -1042,25 +1026,19 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     scheduler_capability = runtime_context.get(SCHEDULER_CAPABILITY_CONTEXT_KEY) if isinstance(runtime_context, Mapping) else None
     if is_bootstrap or cfg.get("is_subagent") or not is_scheduler_capability(scheduler_capability) or scheduler_capability.mode != interaction_policy.mode.value:
         scheduler_capability = None
-    agent_name = validate_agent_name(cfg.get("agent_name"))  # cfg.get("agent_name")可读取配置的智能体名称
+    agent_name = validate_agent_name(cfg.get("agent_name"))
 
-    # 根据 agent_name 动态加载 lead-agent 配置，bootstrap 模式不加载配置
     agent_config = load_agent_config(agent_name, user_id=resolved_user_id) if not is_bootstrap else None
-
-    # 保留 service_ability 作为可选业务扩展，不要求绑定 DataAgent SQL 能力。
-    service_ability = resolve_nested_service_ability_safely(agent_config if agent_config else None)
     memory_enabled = getattr(agent_config, "memory_enabled", True) is not False
-
-    # custom-agent 显式声明非空 allowed_subagents 即开启 task 工具；显式空列表为硬拒绝。
-    # 请求开关只能关闭委派，不能放宽服务端策略。
+    # Keep compatibility with lightweight AgentConfig-shaped objects used by
+    # integrations that predate caller-level subagent restrictions.
     allowed_subagents = getattr(agent_config, "allowed_subagents", None) if agent_config is not None else None
-    if allowed_subagents is not None:
-        requested_subagent_enabled = bool(allowed_subagents)
+    # The request switch may disable delegation, but it can never widen the
+    # server-side custom-agent policy. An explicit empty list is a hard deny.
     subagent_enabled = bool(requested_subagent_enabled and allowed_subagents != [])
     config.setdefault("configurable", {})["subagent_enabled"] = subagent_enabled
-    context = config.get("context")
-    if isinstance(context, dict):
-        context["subagent_enabled"] = subagent_enabled
+    if isinstance(config.get("context"), dict):
+        config["context"]["subagent_enabled"] = subagent_enabled
     available_skills = _available_skill_names(agent_config, is_bootstrap)
 
     # Phase 3: enforce skill authorization (Layer 1). Filter the skill
@@ -1184,19 +1162,10 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
             "tool_groups": agent_config.tool_groups if agent_config else None,
             "mcp_plugins": getattr(agent_config, "mcp_plugins", None),
             "available_skills": sorted(available_skills) if available_skills is not None else None,
-            # ADD: public_metadata()即注册 DataAgentServiceAbility
-            "service_ability": service_ability.public_metadata() if service_ability is not None else None,
             "allowed_subagents": list(allowed_subagents) if allowed_subagents is not None else None,
             "memory_enabled": memory_enabled,
         }
     )
-    # 仅向通用运行上下文写入脱敏的 DataAgent 能力元数据，供查询标签/
-    # 审批 middleware 和子代理权限判断使用；不写入 DSN，也不注入旧 Gateway SQL 工具。
-    if service_ability is not None:
-        context = config.setdefault("context", {})
-        if isinstance(context, dict):
-            context["data_query_service_ability"] = service_ability.public_metadata()
-            context["data_query_sql_subagent_allowed"] = bool(agent_config is not None and agent_config.allowed_subagents is not None and service_ability.config.sql_subagent_name in agent_config.allowed_subagents)
 
     # Inject tracing callbacks at the graph invocation root so a single LangGraph
     # run produces one trace with all node / LLM / tool calls as child spans,
@@ -1274,7 +1243,6 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
             deferred_setup=setup,
             mcp_routing_middleware=mcp_routing_middleware,
             user_id=resolved_user_id,
-            service_ability=service_ability,
             authorization_provider=_authz_provider,
             skill_authorization=skill_authorization,
             subagent_execution_capacity=subagent_execution_capacity,
@@ -1403,10 +1371,6 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
             raise ValueError("A child model selection requires enabled subagents and a configured model name.")
         authorize_selected_model(selected_child_model, context=cfg, app_config=resolved_app_config)
         raw_tools = bind_selected_task_model(raw_tools, selected_child_model)
-    # ADD: service_ability 读取授权工具集
-    if service_ability is not None:
-        raw_tools = service_ability.filter_tools(raw_tools)
-        raw_tools.extend(service_ability.build_tools())
     configured_tools = raw_tools + extra_tools
     configured_tools = [tool for tool in configured_tools if tool.name not in interaction_policy.disabled_tool_names]
     authorization_candidates = [*configured_tools]
@@ -1424,9 +1388,6 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     )
     layer_one = layer_one_outcome(authorization_candidates, authorized_tools)
     configured_tools = [tool for tool in authorized_tools if id(tool) in configured_tool_ids]
-    if service_ability is not None:
-        # ADD: 授权或 Skill 策略移除唯一 SQLRAG 工具时拒绝继续装配，避免 DataAgent 退化为无检索流程。
-        configured_tools = service_ability.filter_tools(configured_tools)
     late_tools = [tool for tool in authorized_tools if id(tool) not in configured_tool_ids]
     final_tools, setup = assemble_deferred_tools(configured_tools, enabled=resolved_app_config.tool_search.enabled)
     final_tools.extend(late_tools)
@@ -1446,7 +1407,6 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
         deferred_setup=setup,
         mcp_routing_middleware=mcp_routing_middleware,
         user_id=resolved_user_id,
-        service_ability=service_ability,
         authorization_provider=_authz_provider,
         skill_authorization=skill_authorization,
         subagent_execution_capacity=subagent_execution_capacity,
@@ -1469,8 +1429,7 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
         deferred_names=setup.deferred_names,
         mcp_routing_hints_section=mcp_routing_hints_section,
         user_id=resolved_user_id,
-        # 与 bootstrap 路径一致：deferred discovery 开启时保留可能为空的索引。
-        skill_names=skill_setup.skill_names if skill_search_enabled else None,
+        skill_names=skill_setup.skill_names or None,
         allowed_subagents=allowed_subagents,
         subagent_execution_capacity=subagent_execution_capacity,
         interaction_policy=interaction_policy,

@@ -22,7 +22,7 @@ from deerflow.skills.review.models import (
     summarize_findings,
 )
 from deerflow.skills.review.resource_graph import build_resource_graph
-from deerflow.skills.skillscan import scan_skill_dir
+from deerflow.skills.skillscan.orchestrator import scan_skill_dir
 
 
 def analyze_skill_package(snapshot: dict[str, Any], *, profile: ProfileName = "deerflow") -> dict[str, Any]:

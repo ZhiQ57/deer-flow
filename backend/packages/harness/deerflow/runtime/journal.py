@@ -60,9 +60,7 @@ _LEGACY_SUMMARY_MESSAGE_NAME = "summary"
 # lease-loss close cannot hang forever on an uncooperative backend. This is a
 # bound on waiting, not proof the underlying I/O stopped.
 _WRITE_SETTLE_TIMEOUT_SECONDS = 5.0
-# 本地 DataAgent 意图审批的隐藏回复必须随 run 持久化，否则刷新后审批卡
-# 会重新出现；官方通用 reconciliation 已覆盖可见工具结果，无需旧工具名名单。
-_PERSISTED_HIDDEN_HUMAN_INPUT_RESPONSE_SOURCES = frozenset({"ask_clarification", "ask_intent_approval", "sandbox_network"})
+_PERSISTED_HIDDEN_HUMAN_INPUT_RESPONSE_SOURCES = frozenset({"ask_clarification", "sandbox_network"})
 _MAX_RUN_SKILL_SNAPSHOTS = 64
 
 

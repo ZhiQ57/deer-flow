@@ -23,7 +23,7 @@ def _resolve_subagents_app_config(app_config: Any | None = None):
         from deerflow.config.subagents_config import get_subagents_app_config
 
         return get_subagents_app_config()
-    return getattr(app_config, "subagents", app_config)  # 尝试读取 app_config 的 subagents 属性，找不到则直接把 app_config自身返回
+    return getattr(app_config, "subagents", app_config)
 
 
 def _build_custom_subagent_config(name: str, *, app_config: Any | None = None) -> SubagentConfig | None:
@@ -209,17 +209,12 @@ def list_subagents(*, app_config: Any | None = None, allowed_subagents: list[str
     return configs
 
 
-def get_subagent_names(
-    *,
-    app_config: Any | None = None,
-    allowed_subagents: list[str] | None = None,
-) -> list[str]:
-    """Get registered subagent names, optionally restricted by caller policy.
+def get_subagent_names(*, app_config: Any | None = None, allowed_subagents: list[str] | None = None) -> list[str]:
+    """Get registered subagent names, optionally restricted by the caller policy.
 
     Returns:
         List of subagent names.
     """
-    # 系统内置的 subagents, 包括: general-purpose, bash
     names = list(BUILTIN_SUBAGENTS.keys())
 
     # Merge custom_agents from config.yaml
@@ -239,31 +234,20 @@ def get_subagent_names(
             continue
         names.append(definition.name)
 
-    # 服务端 allowed_subagents 是唯一子代理白名单来源。
     if allowed_subagents is not None:
         allowed = set(allowed_subagents)
-    else:
-        allowed = None
-    if allowed is not None:
         names = [name for name in names if name in allowed]
 
     return names
 
 
-def get_available_subagent_names(
-    *,
-    app_config: Any | None = None,
-    allowed_subagents: list[str] | None = None,
-) -> list[str]:
+def get_available_subagent_names(*, app_config: Any | None = None, allowed_subagents: list[str] | None = None) -> list[str]:
     """Get subagent names that should be exposed to the active runtime.
 
     Returns:
         List of subagent names visible to the current sandbox configuration.
     """
-    names = get_subagent_names(
-        app_config=app_config,
-        allowed_subagents=allowed_subagents,
-    )
+    names = get_subagent_names(app_config=app_config, allowed_subagents=allowed_subagents)
     try:
         host_bash_allowed = is_host_bash_allowed(app_config) if hasattr(app_config, "sandbox") else is_host_bash_allowed()
     except Exception:
