@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from deerflow.agents.service_agent.config import DataQueryServiceAbilityConfig
+from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 
 from . import drivers
 from .binding import resolve_data_source_binding, resolve_execution_dsn
@@ -32,7 +32,7 @@ class SqlExecutionService:
 
     def __init__(
         self,
-        config: DataQueryServiceAbilityConfig,
+        config: DataAgentServiceAbilityConfig,
         *,
         env: Mapping[str, str] | None = None,
         secrets: Mapping[str, str] | None = None,
@@ -49,7 +49,7 @@ class SqlExecutionService:
         self._secrets = secrets
 
     @property
-    def config(self) -> DataQueryServiceAbilityConfig:
+    def config(self) -> DataAgentServiceAbilityConfig:
         """返回当前只读配置。
 
         Returns:
@@ -233,7 +233,7 @@ class SqlExecutionService:
 def validate_sql(
     sql: str,
     *,
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
     retrieval: Mapping[str, Any] | None = None,
     binding: Mapping[str, Any] | None = None,
     flow_id: str | None = None,
@@ -265,7 +265,7 @@ def execute_sql(
     *,
     validation_digest: str,
     validation: Mapping[str, Any],
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
     secrets: Mapping[str, str] | None = None,
 ) -> SqlExecutionResult:
     """使用 Gateway SQL Service 执行已校验 SQL。

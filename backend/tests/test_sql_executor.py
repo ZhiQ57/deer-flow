@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import pytest
+from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 
 from app.gateway.modules.sql_execution.binding import resolve_data_source_binding
 from app.gateway.modules.sql_execution.contracts import (
@@ -14,10 +15,9 @@ from app.gateway.modules.sql_execution.contracts import (
 )
 from app.gateway.modules.sql_execution.error_classifier import classify_execution_error
 from app.gateway.modules.sql_execution.service import SqlExecutionService
-from deerflow.agents.service_agent.config import DataQueryServiceAbilityConfig
 
 
-def _config(*, max_execution_attempts: int = 3) -> DataQueryServiceAbilityConfig:
+def _config(*, max_execution_attempts: int = 3) -> DataAgentServiceAbilityConfig:
     """构造 SQL Executor 测试配置。
 
     Args:
@@ -26,7 +26,7 @@ def _config(*, max_execution_attempts: int = 3) -> DataQueryServiceAbilityConfig
     Returns:
         已校验的 DataAgent 查询能力配置。
     """
-    return DataQueryServiceAbilityConfig.model_validate(
+    return DataAgentServiceAbilityConfig.model_validate(
         {
             "type": "data_query",
             "version": 1,
@@ -50,7 +50,7 @@ def _config(*, max_execution_attempts: int = 3) -> DataQueryServiceAbilityConfig
     )
 
 
-def _binding(config: DataQueryServiceAbilityConfig) -> dict[str, Any]:
+def _binding(config: DataAgentServiceAbilityConfig) -> dict[str, Any]:
     """构造绑定当前数据库目标的无密钥运行绑定。
 
     Args:
@@ -76,7 +76,7 @@ def test_manual_sql_execution_needs_no_index_configuration(
     """实际 SQL 服务在只有执行 DSN 时仍能完成绑定、校验和只读执行。"""
     payload = _config().model_dump(mode="python")
     payload["source_binding_mode"] = binding_mode
-    config = DataQueryServiceAbilityConfig.model_validate(payload)
+    config = DataAgentServiceAbilityConfig.model_validate(payload)
     env = {"DATA_AGENT_SQL_DSN": "postgresql://readonly:test-key@db.local:5432/sales"}
     service = SqlExecutionService(config, env=env)
     validation = service.validate(SqlValidationRequest(sql="SELECT region FROM public.orders", source="manual_ui"))
@@ -158,9 +158,7 @@ def test_database_binding_fingerprint_excludes_credentials() -> None:
 
 def test_manual_sql_execution_still_requires_execution_dsn() -> None:
     """显式空环境不能回退到进程 DSN，也不能放行没有执行目标的校验。"""
-    validation = SqlExecutionService(_config(), env={}).validate(
-        SqlValidationRequest(sql="SELECT region FROM public.orders", source="manual_ui")
-    )
+    validation = SqlExecutionService(_config(), env={}).validate(SqlValidationRequest(sql="SELECT region FROM public.orders", source="manual_ui"))
 
     assert validation["valid"] is False
     assert validation["error_code"] == "SQL_BINDING_MISMATCH"
@@ -360,7 +358,7 @@ def test_sql_execution_service_preserves_mysql_primary_error(
             "allowed_schemas": ["sales"],
         }
     )
-    config = DataQueryServiceAbilityConfig.model_validate(payload)
+    config = DataAgentServiceAbilityConfig.model_validate(payload)
     service = SqlExecutionService(config)
     validation = service.validate(
         SqlValidationRequest(

@@ -10,7 +10,6 @@ from unittest.mock import ANY, AsyncMock, MagicMock, create_autospec
 import pytest
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import HumanMessage
-from langchain_core.tools import tool
 
 from deerflow.agents.lead_agent import agent as lead_agent_module
 from deerflow.agents.middlewares import summarization_middleware as summarization_middleware_module
@@ -28,7 +27,6 @@ from deerflow.config.sandbox_config import SandboxConfig
 from deerflow.config.subagents_config import SubagentsAppConfig
 from deerflow.config.summarization_config import SummarizationConfig
 from deerflow.runtime.checkpoint_mode import INTERNAL_CHECKPOINT_MODE_KEY
-from deerflow.tools.mcp_metadata import tag_mcp_tool
 
 
 def _make_app_config(models: list[ModelConfig], loop_detection: LoopDetectionConfig | None = None) -> AppConfig:
@@ -729,76 +727,6 @@ def test_make_lead_agent_filters_clarification_tool_for_non_interactive_runs(mon
 
     assert [tool.name for tool in result["tools"]] == (["bash", "setup_agent"] if is_bootstrap else ["bash"])
     assert captured_prompt_policy["policy"].mode.value == "scheduled"
-
-
-def test_make_lead_agent_wires_data_query_ability_and_server_allowlist(monkeypatch, data_agent_extension):
-    """正式 lead-agent 工厂必须按 service_ability 装配标签工具并冻结 SQL SubAgent 授权。"""
-    app_config = _make_app_config([_make_model("safe-model", supports_thinking=False)])
-    agent_config = AgentConfig(
-        name="data-agent",
-        skills=[],
-        allowed_subagents=["general-purpose", "sql-subagent"],
-        service_ability={
-            "type": "data_query",
-            "version": 1,
-            "enable_sql_rag": True,
-            "data_source_id": "text2sql-mysql-local",
-            "source_binding_mode": "logical_data_source",
-            "confirmation_mode": "on_ambiguity",
-            "min_auto_confidence": 0.85,
-            "sql_subagent_name": "sql-subagent",
-            "sql_execution": {
-                "enabled": True,
-                "database_type": "mysql",
-                "dsn_env": "DATA_AGENT_MYSQL_DSN",
-                "readonly": True,
-                "allowed_schemas": ["text2sql"],
-            },
-        },
-    )
-
-    import deerflow.tools as tools_module
-
-    @tool("sqlrag_retrieve")
-    def sqlrag_retrieve() -> str:
-        """返回测试用 SQLRAG 结果。"""
-        return "{}"
-
-    get_available_tools = MagicMock(return_value=[tag_mcp_tool(sqlrag_retrieve)])
-    build_middlewares = MagicMock(return_value=[])
-    monkeypatch.setattr(tools_module, "get_available_tools", get_available_tools)
-    monkeypatch.setattr(lead_agent_module, "load_agent_config", lambda *args, **kwargs: agent_config)
-    monkeypatch.setattr(lead_agent_module, "_load_enabled_available_skills", lambda *args, **kwargs: [])
-    monkeypatch.setattr(lead_agent_module, "build_middlewares", build_middlewares)
-    monkeypatch.setattr(lead_agent_module, "build_tracing_callbacks", lambda: [])
-    monkeypatch.setattr(lead_agent_module, "create_chat_model", lambda **kwargs: object())
-    monkeypatch.setattr(lead_agent_module, "create_agent", lambda **kwargs: kwargs)
-    config: dict = {
-        "configurable": {
-            "agent_name": "data-agent",
-            "model_name": "safe-model",
-            "subagent_enabled": False,
-        },
-        "context": {},
-    }
-
-    result = lead_agent_module._make_lead_agent(config, app_config=app_config)
-
-    assert "publish_query_labels" in {tool.name for tool in result["tools"]}
-    get_available_tools.assert_called_once_with(
-        model_name="safe-model",
-        groups=None,
-        mcp_plugins=None,
-        subagent_enabled=True,
-        include_conversation_reader=False,
-        app_config=app_config,
-        chat_model=result["model"],
-    )
-    assert build_middlewares.call_args.kwargs["service_ability"].name == "data_query"
-    assert config["context"]["data_query_service_ability"]["type"] == "data_query"
-    assert "dsn_env" not in str(config["context"]["data_query_service_ability"])
-    assert config["context"]["data_query_sql_subagent_allowed"] is True
-    assert config["context"]["subagent_enabled"] is True
 
 
 def test_make_lead_agent_rejects_invalid_bootstrap_agent_name(monkeypatch):

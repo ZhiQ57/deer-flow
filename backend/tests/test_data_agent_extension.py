@@ -9,13 +9,9 @@ from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.runnables import Runnable
-from langchain_core.tools import tool
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "packages" / "extensions"
 if str(PACKAGE_ROOT) not in sys.path:
@@ -122,36 +118,6 @@ def test_install_fails_loudly_when_host_lacks_service_ability_support() -> None:
 
     with pytest.raises(ValueError, match="service_ability"):
         install(Registry(), {})
-
-
-def test_host_resolves_installed_extension_ability_before_legacy_registry(monkeypatch) -> None:
-    """The host selects the extension contribution and its state merger."""
-    from data_agent.extension import install
-    from data_agent.service.data_query import service_state as extension_state
-
-    from deerflow.agents.service_agent import registry as host_registry
-    from deerflow.config.agents_config import AgentConfig
-    from deerflow.extensions import bind_agent_build_extensions
-    from deerflow.extensions.registry import ExtensionRegistry
-
-    registry = ExtensionRegistry()
-    with registry.attributed_to("data-agent-test"):
-        install(registry, {})
-    loaded = registry.build()
-
-    assert not hasattr(host_registry, "DataAgentServiceAbility")
-    assert "data-agent" not in host_registry.SERVICE_ABILITY_REGISTRY
-    merged = object()
-    monkeypatch.setattr(extension_state, "merge_data_query_state", lambda current, incoming: merged)
-
-    agent_config = AgentConfig(name="data-agent", service_ability=_config().model_dump(mode="python"))
-    with bind_agent_build_extensions(loaded):
-        ability = host_registry.resolve_nested_service_ability_safely(agent_config)
-        assert type(ability).__module__ == "data_agent.service.data_query.service_ability"
-        assert ability.build_middlewares()
-        assert host_registry.merge_service_states(None, [{"service_name": "data_query", "version": 1}]) == [merged]
-
-    assert loaded.service_abilities[0][1].name == "data-agent"
 
 
 def test_qwen_provider_marks_only_the_last_system_text_block() -> None:
@@ -437,9 +403,7 @@ def test_integration_assembly_forces_enablement_for_a_nonempty_allowlist() -> No
     from data_agent.integration.subagents import effective_subagent_enabled
     from data_agent.service.registry import resolve_nested_service_ability_safely
 
-    from deerflow.config.agents_config import AgentConfig
-
-    agent_config = AgentConfig(name="data-agent", service_ability=_config().model_dump(mode="python"))
+    agent_config = SimpleNamespace(service_ability=_config().model_dump(mode="python"))
     ability = resolve_nested_service_ability_safely(agent_config)
     assert ability is not None
 
@@ -463,6 +427,27 @@ def test_integration_assembly_forces_enablement_for_a_nonempty_allowlist() -> No
     assert allowlist == frozenset({"sql-subagent"})
 
 
+def test_gateway_reads_service_ability_through_extension(monkeypatch) -> None:
+    """Gateway resolves raw config because upstream AgentConfig drops the field."""
+    from app.gateway.service_ability import load_agent_service_ability
+
+    raw = _config().model_dump(mode="python")
+    ability = load_agent_service_ability({"name": "data-agent", "service_ability": raw})
+
+    assert ability is not None
+    assert ability.name == "data_query"
+    assert ability.config.sql_execution.dsn_env == "DATA_AGENT_SQL_DSN"
+
+    monkeypatch.setattr(
+        "app.gateway.service_ability._raw_service_ability",
+        lambda name, *, user_id: raw,
+    )
+    loaded = load_agent_service_ability(SimpleNamespace(name="data-agent"))
+
+    assert loaded is not None
+    assert loaded.name == "data_query"
+
+
 def test_extract_builtin_candidate_does_not_mutate_the_global_tool_list() -> None:
     """Only entity extraction is a builtin candidate; labels stay instance-scoped."""
     from data_agent.integration.tools import builtin_business_tools
@@ -477,126 +462,3 @@ def test_entity_extract_alias_map_normalization_is_preserved() -> None:
     from data_agent.tools.entity_extract_tool import normalize_alias_map
 
     assert normalize_alias_map({" 黑金 ": " 高价值会员 "}) == {"黑金": "高价值会员"}
-
-
-def test_data_agent_request_uses_extension_assembly_and_intercepts_labels(monkeypatch) -> None:
-    """An agent_name=data-agent build selects extension components and runs the labels tool."""
-    from data_agent.extension import install
-    from data_agent.tools.query_labels_tool import publish_query_labels_tool
-
-    import deerflow.tools as tools_module
-    from deerflow.agents.lead_agent import agent as lead_agent_module
-    from deerflow.config.agents_config import AgentConfig
-    from deerflow.config.app_config import AppConfig
-    from deerflow.config.loop_detection_config import LoopDetectionConfig
-    from deerflow.config.model_config import ModelConfig
-    from deerflow.config.sandbox_config import SandboxConfig
-    from deerflow.extensions import bind_agent_build_extensions
-    from deerflow.extensions.registry import ExtensionRegistry
-    from deerflow.tools.mcp_metadata import tag_mcp_tool
-
-    class ToolCallingModel(FakeMessagesListChatModel):
-        def bind_tools(self, tools: object, *, tool_choice: object = None, **kwargs: object) -> Runnable:
-            return self
-
-    model = ToolCallingModel(
-        responses=[
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "name": "publish_query_labels",
-                        "id": "labels-call-1",
-                        "args": {
-                            "intent": "ranking",
-                            "summary": "查询成交总额排名",
-                            "labels": [{"label": "指标", "value": "成交总额", "source": "user"}],
-                        },
-                    }
-                ],
-            ),
-            AIMessage(content="标签已展示，继续完成最终回答。"),
-        ]
-    )
-
-    @tool("sqlrag_retrieve")
-    def sqlrag_retrieve(query: str) -> str:
-        """检索 SQLRAG 证据。"""
-        return "retrieved"
-
-    tag_mcp_tool(sqlrag_retrieve)
-
-    raw_config = _config(confirmation_mode="on_ambiguity").model_dump(mode="python")
-    agent_config = AgentConfig(name="data-agent", service_ability=raw_config, allowed_subagents=["general-purpose"])
-    monkeypatch.setattr(lead_agent_module, "load_agent_config", lambda *args, **kwargs: agent_config)
-    monkeypatch.setattr(lead_agent_module, "_load_enabled_available_skills", lambda *args, **kwargs: [])
-    monkeypatch.setattr(lead_agent_module, "_resolve_model_name", lambda *args, **kwargs: "test-model")
-    monkeypatch.setattr(lead_agent_module, "create_chat_model", lambda **kwargs: model)
-    monkeypatch.setattr(lead_agent_module, "apply_prompt_template", lambda **kwargs: "system prompt")
-    monkeypatch.setattr(lead_agent_module, "build_tracing_callbacks", lambda: [])
-    monkeypatch.setattr(tools_module, "get_available_tools", lambda **kwargs: [sqlrag_retrieve])
-    monkeypatch.setattr(
-        "deerflow.skills.describe.build_skill_search_setup",
-        lambda *args, **kwargs: SimpleNamespace(describe_skill_tool=None, skill_names=frozenset(), catalog_hash=None),
-    )
-
-    captured: dict[str, object] = {}
-
-    def assemble_business_middlewares(*args, **kwargs):
-        ability = kwargs["service_ability"]
-        captured["ability"] = ability
-        return ability.build_middlewares()
-
-    monkeypatch.setattr(lead_agent_module, "build_middlewares", assemble_business_middlewares)
-
-    real_create_agent = lead_agent_module.create_agent
-
-    def capture_graph(**kwargs):
-        captured["tools"] = kwargs["tools"]
-        captured["middlewares"] = kwargs["middleware"]
-        return real_create_agent(**kwargs)
-
-    monkeypatch.setattr(lead_agent_module, "create_agent", capture_graph)
-
-    app_config = AppConfig(
-        models=[ModelConfig(name="test-model", display_name="test", use="langchain_openai:ChatOpenAI", model="test-model")],
-        sandbox=SandboxConfig(use="deerflow.sandbox.local:LocalSandboxProvider"),
-        loop_detection=LoopDetectionConfig(),
-    )
-
-    registry = ExtensionRegistry()
-    with registry.attributed_to("data-agent-test"):
-        install(registry, {})
-    loaded = registry.build()
-
-    with bind_agent_build_extensions(loaded):
-        graph = lead_agent_module._make_lead_agent({"context": {"agent_name": "data-agent"}}, app_config=app_config)
-        # 图构建完成后再替换占位函数：ToolNode 会在构图时检查真实函数签名。
-        placeholder = MagicMock(side_effect=AssertionError("标签工具占位函数不应执行"))
-        monkeypatch.setattr(publish_query_labels_tool, "func", placeholder)
-        events = list(
-            graph.stream(
-                {"messages": [("user", "查询成交总额最高的商品")]},
-                stream_mode=["values", "custom"],
-            )
-        )
-
-    ability = captured["ability"]
-    assert type(ability).__module__ == "data_agent.service.data_query.service_ability"
-    assert [type(middleware).__module__ for middleware in captured["middlewares"]] == ["data_agent.middlewares.query_labels_middleware", "data_agent.middlewares.query_intent_approval_middleware"]
-    assert {"sqlrag_retrieve", "publish_query_labels", "ask_intent_approval"} <= {tool.name for tool in captured["tools"]}
-    assert next(tool for tool in captured["tools"] if tool.name == "publish_query_labels") is publish_query_labels_tool
-
-    placeholder.assert_not_called()
-    custom_events = [chunk for mode, chunk in events if mode == "custom"]
-    assert len(custom_events) == 1
-    labels_event = custom_events[0]
-    assert labels_event["type"] == "data_query_labels"
-    assert labels_event["labels"]["intent"] == "ranking"
-    assert labels_event["labels"]["labels"] == [{"label": "指标", "value": "成交总额", "source": "user"}]
-
-    final_state = [chunk for mode, chunk in events if mode == "values"][-1]
-    assert final_state["messages"][-1].content == "标签已展示，继续完成最终回答。"
-    tool_messages = [message for message in final_state["messages"] if isinstance(message, ToolMessage)]
-    assert len(tool_messages) == 1
-    assert tool_messages[0].artifact == labels_event["labels"]

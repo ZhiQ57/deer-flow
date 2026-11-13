@@ -9,7 +9,7 @@ from hashlib import sha256
 from typing import Any
 from urllib.parse import urlsplit
 
-from deerflow.agents.service_agent.config import DataQueryServiceAbilityConfig
+from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 
 
 def _target_fingerprint(dsn: str) -> str:
@@ -24,7 +24,7 @@ def _target_fingerprint(dsn: str) -> str:
 
 
 def resolve_execution_dsn(
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
     env: Mapping[str, str],
     secrets: Mapping[str, str] | None = None,
 ) -> str:
@@ -54,7 +54,7 @@ def resolve_execution_dsn(
 
 
 def resolve_data_source_binding(
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
     *,
     env: Mapping[str, str] | None = None,
     secrets: Mapping[str, str] | None = None,

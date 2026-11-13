@@ -60,7 +60,9 @@ memory-zh = ["deerflow-harness[memory-zh]"]
 # Managed extension packages are added here by `deerflow extensions install`.
 # Keeping them separate from development tooling lets every startup mode sync
 # the same locked runtime set without promoting those packages to core deps.
-extensions = []
+extensions = [
+    "deerflow-data-agent",
+]
 dev = [
     # Direct SDK use in Claude provider serialization tests.
     "anthropic>=0.97.0",
@@ -121,3 +123,4 @@ members = ["packages/harness", "packages/extension-api"]
 [tool.uv.sources]
 deerflow-harness = { workspace = true }
 deerflow-extension-api = { workspace = true }
+deerflow-data-agent = { path = "packages/extensions/data_agent", editable = true }

@@ -18,7 +18,7 @@ def _make_model(**kwargs):
     Returns:
         配置为 DashScope 兼容地址的 Qwen 模型实例。
     """
-    from deerflow.models.qwen_provider import QwenChatModel
+    from data_agent.models.qwen_provider import QwenChatModel
 
     return QwenChatModel(
         model="qwen3.6-plus",

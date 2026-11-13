@@ -12,8 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.gateway.authz import require_permission
 from app.gateway.deps import get_config
 from app.gateway.persistent_writes import run_drained_write
+from app.gateway.service_ability import load_agent_service_ability
 from deerflow.agents.memory.manager import get_memory_manager
-from deerflow.agents.service_agent.registry import resolve_service_ability_safely
 from deerflow.config.agents_api_config import get_agents_api_config
 from deerflow.config.agents_config import (
     AgentConfig,
@@ -238,7 +238,7 @@ def _agent_config_to_response(agent_cfg: AgentConfig, include_soul: bool = False
         soul = load_agent_soul(agent_cfg.name, user_id=user_id) or ""
 
     # ADD: 回传可被前端接收的能力配置, 例如: 是否开启SQL执行.
-    service_ability = resolve_service_ability_safely(agent_cfg.service_ability)
+    service_ability = load_agent_service_ability(agent_cfg, user_id=user_id)
 
     return AgentResponse(
         name=agent_cfg.name,

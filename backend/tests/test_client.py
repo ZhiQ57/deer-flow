@@ -31,11 +31,21 @@ from deerflow.agents.middlewares.view_image_middleware import ViewImageMiddlewar
 from deerflow.agents.thread_state import DeltaThreadState, ThreadState
 from deerflow.client import DeerFlowClient, StreamEvent
 from deerflow.config.agents_config import AgentConfig
+from deerflow.config.app_config import LlmCallConfig
 from deerflow.config.authorization_config import AuthorizationConfig, AuthorizationProviderConfig
 from deerflow.config.database_config import DatabaseConfig
 from deerflow.config.extensions_config import ExtensionsConfig, McpServerConfig
+from deerflow.config.guardrails_config import GuardrailsConfig
+from deerflow.config.harness_guard_config import HarnessGuardConfig
+from deerflow.config.loop_detection_config import LoopDetectionConfig
 from deerflow.config.paths import Paths
+from deerflow.config.pii_redaction_config import PiiRedactionConfig
+from deerflow.config.read_before_write_config import ReadBeforeWriteConfig
 from deerflow.config.subagent_runtime_config import SubagentRuntimeConfig
+from deerflow.config.summarization_config import SummarizationConfig
+from deerflow.config.tool_artifact_config import ToolArtifactConfig
+from deerflow.config.tool_progress_config import ToolProgressConfig
+from deerflow.config.verification_config import VerificationConfig
 from deerflow.sandbox.lease import ensure_sandbox_lease_owner, get_sandbox_lease_manager
 from deerflow.sandbox.sandbox_provider import reset_sandbox_provider, set_sandbox_provider
 from deerflow.skills.types import SkillCategory
@@ -65,6 +75,16 @@ def mock_app_config():
     config.tool_search.enabled = False
     config.database = DatabaseConfig(backend="memory")
     config.authorization = AuthorizationConfig(enabled=False)
+    config.llm_call = LlmCallConfig()
+    config.verification = VerificationConfig()
+    config.summarization = SummarizationConfig()
+    config.pii_redaction = PiiRedactionConfig()
+    config.tool_artifacts = ToolArtifactConfig()
+    config.guardrails = GuardrailsConfig()
+    config.read_before_write = ReadBeforeWriteConfig()
+    config.harness_guard = HarnessGuardConfig()
+    config.tool_progress = ToolProgressConfig()
+    config.loop_detection = LoopDetectionConfig()
     return config
 
 
@@ -1942,102 +1962,6 @@ class TestEnsureAgent:
         assert called_middlewares[-2] is mock_custom_middleware
         assert called_middlewares[-1] is mock_clarification
 
-    def test_data_query_service_ability_is_wired_on_embedded_client(self, client):
-        """DeerFlowClient 必须与 Gateway 一样装配 DataAgent 工具、middleware 和 SQL SubAgent 上下文。"""
-        mock_agent = MagicMock()
-        ability_tool = MagicMock()
-        ability_tool.name = "publish_query_labels"
-        ability = MagicMock()
-        ability.config.sql_subagent_name = "sql-subagent"
-        ability.config.model_dump.return_value = {
-            "type": "data_query",
-            "version": 1,
-            "sql_subagent_name": "sql-subagent",
-            "sql_execution": {"dsn_env": "secret://database-dsn"},
-        }
-        ability.public_metadata.return_value = {
-            "type": "data_query",
-            "version": 1,
-            "enable_sql_rag": True,
-            "data_source_id": "sales-pg",
-            "sql_subagent_name": "sql-subagent",
-            "sql_execution_enabled": True,
-        }
-        ability.filter_tools.side_effect = lambda tools: tools
-        ability.build_tools.return_value = [ability_tool]
-        agent_config = MagicMock()
-        agent_config.service_ability = {"type": "data_query", "version": 1}
-        agent_config.allowed_subagents = ["sql-subagent"]
-        agent_config.mcp_plugins = None
-        agent_config.memory_enabled = True
-        config = client._get_runnable_config("t-data-agent")
-
-        with (
-            patch("deerflow.client.load_agent_config", return_value=agent_config),
-            patch("deerflow.client.resolve_service_ability_safely", return_value=ability),
-            patch("deerflow.client.create_chat_model"),
-            patch("deerflow.client.create_agent", return_value=mock_agent) as mock_create_agent,
-            patch("deerflow.client.build_middlewares", return_value=[]) as mock_build_middlewares,
-            patch("deerflow.client.apply_prompt_template", return_value="prompt") as mock_apply_prompt,
-            patch("deerflow.client.get_enabled_skills_for_config", return_value=[]),
-            patch.object(client, "_get_tools", return_value=[]),
-            patch("deerflow.runtime.checkpointer.get_checkpointer", return_value=MagicMock()),
-        ):
-            client._agent_name = "data-agent"
-            client._ensure_agent(config)
-
-        assert ability_tool in mock_create_agent.call_args.kwargs["tools"]
-        assert mock_build_middlewares.call_args.kwargs["service_ability"] is ability
-        assert mock_apply_prompt.call_args.kwargs["allowed_subagents"] == ["sql-subagent"]
-        assert config["context"]["data_query_service_ability"]["type"] == "data_query"
-        assert "dsn_env" not in str(config["context"]["data_query_service_ability"])
-        assert config["context"]["data_query_sql_subagent_allowed"] is True
-        assert config["context"]["subagent_enabled"] is True
-        assert ability.filter_tools.call_count == 2
-
-    def test_data_query_sql_subagent_requires_explicit_custom_agent_allowlist(self, client):
-        """手动开启 subagent 不能替代 custom-agent 对 SQL SubAgent 的显式授权。"""
-        ability_tool = MagicMock()
-        ability_tool.name = "publish_query_labels"
-        ability = MagicMock()
-        ability.config.sql_subagent_name = "sql-subagent"
-        ability.config.model_dump.return_value = {"type": "data_query", "version": 1}
-        ability.config.model_dump_json.return_value = '{"type":"data_query","version":1}'
-        ability.public_metadata.return_value = {
-            "type": "data_query",
-            "version": 1,
-            "enable_sql_rag": True,
-            "data_source_id": "sales-pg",
-            "sql_subagent_name": "sql-subagent",
-            "sql_execution_enabled": True,
-        }
-        ability.filter_tools.side_effect = lambda tools: tools
-        ability.build_tools.return_value = [ability_tool]
-        agent_config = MagicMock()
-        agent_config.service_ability = {"type": "data_query", "version": 1}
-        agent_config.allowed_subagents = ["general-purpose"]
-        agent_config.mcp_plugins = None
-        agent_config.memory_enabled = True
-        config = client._get_runnable_config("t-data-agent-no-sql", subagent_enabled=True)
-
-        with (
-            patch("deerflow.client.load_agent_config", return_value=agent_config),
-            patch("deerflow.client.resolve_service_ability_safely", return_value=ability),
-            patch("deerflow.client.create_chat_model"),
-            patch("deerflow.client.create_agent", return_value=MagicMock()),
-            patch("deerflow.client.build_middlewares", return_value=[]),
-            patch("deerflow.client.apply_prompt_template", return_value="prompt"),
-            patch("deerflow.client.get_enabled_skills_for_config", return_value=[]),
-            patch.object(client, "_get_tools", return_value=[]),
-            patch("deerflow.runtime.checkpointer.get_checkpointer", return_value=MagicMock()),
-        ):
-            client._agent_name = "data-agent"
-            client._ensure_agent(config)
-
-        assert config["context"]["data_query_service_ability"]["type"] == "data_query"
-        assert config["context"]["data_query_sql_subagent_allowed"] is False
-        assert ability.filter_tools.call_count == 2
-
     def test_skips_default_checkpointer_when_unconfigured(self, client):
         mock_agent = MagicMock()
         config = client._get_runnable_config("t1")
@@ -2057,34 +1981,24 @@ class TestEnsureAgent:
 
     def test_reuses_agent_same_config(self, client):
         """_ensure_agent does not recreate if config key unchanged."""
-        from deerflow.runtime.user_context import get_effective_user_id
-
         mock_agent = MagicMock()
-        client._agent = mock_agent
-        client._agent_config_key = (
-            None,
-            True,
-            False,
-            False,
-            None,
-            None,
-            None,
-            True,
-            None,
-            None,
-            None,
-            None,
-            "full",
-            10,
-            get_effective_user_id(),
-            None,
-        )
-
         config = client._get_runnable_config("t1")
-        client._ensure_agent(config)
 
-        # Should still be the same mock — no recreation
+        with (
+            patch("deerflow.client.create_chat_model"),
+            patch("deerflow.client.create_agent", return_value=mock_agent) as mock_create_agent,
+            patch("deerflow.client.build_middlewares", return_value=[]),
+            patch("deerflow.client.apply_prompt_template", return_value="prompt"),
+            patch("deerflow.client.get_enabled_skills_for_config", return_value=[]),
+            patch.object(client, "_get_tools", return_value=[]),
+            patch("deerflow.runtime.checkpointer.get_checkpointer", return_value=None),
+        ):
+            client._ensure_agent(config)
+            client._ensure_agent(config)
+
+        # Should reuse the same agent — no recreation
         assert client._agent is mock_agent
+        assert mock_create_agent.call_count == 1
 
     def test_recreates_agent_when_subagent_limits_change(self, client):
         """Subagent limit changes alter prompt/middleware and must invalidate the cached agent."""

@@ -45,27 +45,6 @@ sys.modules["deerflow.subagents.executor"] = _executor_mock
 
 
 @pytest.fixture()
-def data_agent_extension():
-    """Load the in-tree DataAgent extension for host service-ability tests.
-
-    The business implementation no longer lives in the harness, so tests that
-    resolve a DataAgent service ability must install the extension into a
-    local registry and bind that snapshot to agent assembly.
-    """
-    from data_agent.extension import install
-
-    from deerflow.extensions import bind_agent_build_extensions
-    from deerflow.extensions.registry import ExtensionRegistry
-
-    registry = ExtensionRegistry()
-    with registry.attributed_to("tests"):
-        install(registry, {})
-    loaded = registry.build()
-    with bind_agent_build_extensions(loaded):
-        yield loaded
-
-
-@pytest.fixture()
 def provisioner_module():
     """Load docker/provisioner/app.py as an importable test module.
 

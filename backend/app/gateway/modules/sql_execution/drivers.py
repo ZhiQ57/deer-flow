@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from deerflow.agents.service_agent.config import DataQueryServiceAbilityConfig
+from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 
 
 def execute_postgres(
     sql: str,
     dsn: str,
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
 ) -> tuple[list[str], list[Any]]:
     """在 PostgreSQL 只读事务中执行 SQL。
 
@@ -44,7 +44,7 @@ def execute_postgres(
 def execute_mysql(
     sql: str,
     dsn: str,
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
 ) -> tuple[list[str], list[Any]]:
     """在 MySQL 只读事务中执行 SQL。
 

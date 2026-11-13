@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.gateway.auth_disabled import AUTH_SOURCE_INTERNAL
 from app.gateway.authz import require_permission
-from deerflow.agents.service_agent.registry import resolve_service_ability_safely
+from app.gateway.service_ability import load_agent_service_ability
 from deerflow.config.agents_config import load_agent_config
 
 from .contracts import (
@@ -52,7 +52,7 @@ async def _load_sql_config(agent_name: str, user_id: str):
         user_id: 当前认证用户标识。
 
     Returns:
-        已校验的 DataQueryServiceAbilityConfig。
+        已校验的 DataAgentServiceAbilityConfig。
 
     Raises:
         HTTPException: Agent 不存在、不是 DataAgent 或未启用 SQL Executor。
@@ -64,7 +64,7 @@ async def _load_sql_config(agent_name: str, user_id: str):
     if agent_config is None:
         raise HTTPException(status_code=404, detail=f"Agent '{agent_name}' not found")
     try:
-        ability = resolve_service_ability_safely(agent_config.service_ability)
+        ability = load_agent_service_ability(agent_config, user_id=user_id)
     except ValueError as exc:
         # 手动 SQL 路由必须把失效的 service_ability 配置转换成稳定的
         # 客户端权限错误，不能让配置错误冒泡为 500。

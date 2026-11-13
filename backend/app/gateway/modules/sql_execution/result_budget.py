@@ -9,7 +9,7 @@ from datetime import time as datetime_time
 from decimal import Decimal
 from typing import Any
 
-from deerflow.agents.service_agent.config import DataQueryServiceAbilityConfig
+from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 
 
 def _json_value(value: Any, *, max_chars: int) -> Any:
@@ -39,7 +39,7 @@ def bound_result(
     raw_rows: list[Any],
     columns: list[str],
     *,
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
     validation: Mapping[str, Any],
 ) -> dict[str, Any]:
     """统一处理数据库行并施加结果预算。

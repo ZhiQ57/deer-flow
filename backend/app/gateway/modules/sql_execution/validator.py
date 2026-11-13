@@ -7,10 +7,9 @@ from collections.abc import Mapping
 from hashlib import sha256
 from typing import Any
 
+from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 from sqlglot import exp, parse
 from sqlglot.errors import ParseError
-
-from deerflow.agents.service_agent.config import DataQueryServiceAbilityConfig
 
 from .contracts import SqlValidationRequest, SqlValidationResult
 
@@ -110,7 +109,7 @@ def _is_allowed_schema(name: str, allowed_schemas: list[str]) -> bool:
     return any(item.lower() == lowered for item in allowed_schemas)
 
 
-def _dialect(config: DataQueryServiceAbilityConfig) -> str:
+def _dialect(config: DataAgentServiceAbilityConfig) -> str:
     """返回 sqlglot 使用的方言名称。
 
     Args:
@@ -122,7 +121,7 @@ def _dialect(config: DataQueryServiceAbilityConfig) -> str:
     return "mysql" if config.sql_execution.database_type == "mysql" else "postgres"
 
 
-def _default_schema(config: DataQueryServiceAbilityConfig) -> str:
+def _default_schema(config: DataAgentServiceAbilityConfig) -> str:
     """返回未限定表名使用的默认 Schema。
 
     Args:
@@ -139,7 +138,7 @@ def _default_schema(config: DataQueryServiceAbilityConfig) -> str:
 def validate_sql_request(
     request: SqlValidationRequest,
     *,
-    config: DataQueryServiceAbilityConfig,
+    config: DataAgentServiceAbilityConfig,
     manual_binding: Mapping[str, Any] | None = None,
 ) -> SqlValidationResult:
     """执行只读 SQL AST、Evidence 和数据源绑定校验。

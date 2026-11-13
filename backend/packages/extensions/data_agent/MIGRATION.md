@@ -54,12 +54,12 @@
 
 ## 宿主接入边界
 
-导入本包不会自动安装 hooks，也不会改变默认或私人 Agent。当前已接入的运行路径是：
+harness 已同步为官方 `upstream/main` (`4d7f770fd`) 的原样代码；官方不提供 `service_ability` 概念。当前接入方式是：
 
-1. `extension install()` 通过 `registry.service_ability()` 发布名为 `data-agent` 的能力贡献；持久化业务状态名 `data_query` 由 `state_names` 声明。
-2. harness 的 `resolve_nested_service_ability_safely()` / `resolve_service_ability_safely()` 只解析已安装扩展贡献；`merge_service_states()` 使用扩展的状态合并函数。`SERVICE_ABILITY_REGISTRY` 仅作为空的宿主兼容入口保留，不再包含 DataAgent 实现。
-3. 因此 `agent_name=data-agent` 的 Lead Agent 装配会使用 `data_agent.*` 的工具、中间件和配置模型；未安装扩展时不会回退到 harness 旧实现。
-4. 扩展必须由扩展管理器安装并出现在 `config.yaml` 的 `plugins:` 中；仅把源码放在 `backend/packages/extensions/` 不会被宿主自动加载。
+1. 本包以 editable 路径加入 `backend/pyproject.toml` 的 `extensions` 依赖组，Gateway 可以直接 `import data_agent`。
+2. Gateway 的 SQL 执行模块和 Agents API 从 `data_agent.service.data_query.service_config` / `data_agent.service.registry` 导入配置合同和解析器。
+3. 官方 `AgentConfig` 会丢弃未知 YAML 字段；`app/gateway/service_ability.py` 因此从 agent 的原始 `config.yaml` 读取 `service_ability` 块，再交给扩展校验。
+4. 官方 harness 的 Lead Agent/Client 装配没有 service ability 钩子，`agent_name=data-agent` 的运行不会自动注入扩展工具、业务中间件或状态合并；这些运行期适配点仍未接入。
 
 以下适配点仍未接入生产 Gateway/Client 路径：
 
@@ -71,7 +71,7 @@
 6. `SqlStageMiddleware` 需要宿主提供实现了 `SqlSnapshotValidator` 的快照校验器；Gateway 现有的 `SqlExecutionService` 使用 flow 合同，不能直接当作该协议使用。
 7. 系统 Agent 授权、逐用户许可、记忆服务注入和提示词构造仍由宿主通用装配负责。
 
-当前状态是“源码已迁移且 harness 业务实现已删除，`agent_name=data-agent` 的 service ability 选择、工具、业务中间件和状态合并全部由扩展提供”，其余宿主适配点尚未切换。
+当前状态是“Gateway 的 DataAgent 配置解析已切换到本地扩展包，harness 与官方一致；扩展工具、业务中间件和状态合并尚未进入官方运行装配”。
 
 ## Harness 原始实现删除
 
@@ -86,34 +86,25 @@
 | `tools/builtins/query_labels_tool.py` | 标签工具实现 |
 | `tools/builtins/entity_extract_tool.py` | 实体抽取工具实现，宿主内置工具列表同步移除 |
 
-宿主仍保留三类非业务实现：
-
-- `agents/service_agent/contracts.py`：通用 service ability 适配器协议。
-- `agents/service_agent/config.py`：Gateway 手动 SQL 路由使用的 DataAgent 配置合同。
-- `models/qwen_provider.py`：模型配置 `use: deerflow.models.qwen_provider:QwenChatModel` 的宿主 provider；扩展内保留迁移副本供独立安装使用。
+随后 `backend/packages/harness` 已整体替换为官方 `upstream/main` 内容，`agents/service_agent/`（含 `contracts.py`、`config.py`、`registry.py`）和 `models/qwen_provider.py` 均已从 harness 删除。扩展内的 `data_agent/models/qwen_provider.py` 是唯一副本，模型配置应使用 `data_agent.models.qwen_provider:QwenChatModel`。
 
 ## 验证
 
 ```bash
-PYTHONPATH=backend uv run --no-sync --project backend python -m pytest \
-  backend/tests/test_data_agent_extension.py backend/tests/test_sql_executor.py \
-  backend/tests/test_sql_execution_router.py \
-  backend/tests/service_agent/test-data-agent/test_data_agent_config.py -q
+cd backend
+uv run --no-sync python -m pytest \
+  tests/test_sql_execution_router.py tests/test_sql_executor.py \
+  tests/test_custom_agent.py tests/test_lead_agent_model_resolution.py \
+  tests/test_qwen_provider.py -q
 ```
 
-验收测试 `tests/test_data_agent_extension.py::test_data_agent_request_uses_extension_assembly_and_intercepts_labels` 覆盖 `agent_name=data-agent` 的真实 Lead Agent 装配和图执行，并断言标签工具由扩展中间件拦截。
-
-另外使用 `git archive 2dc68b242` 的干净官方 harness 快照验证了本包全部模块可导入。
+`tests/test_data_agent_extension.py::test_gateway_reads_service_ability_through_extension` 覆盖 Gateway 通过扩展解析原始 `service_ability` 配置的路径。
 
 ## 本地启用
 
-源码目录不会被宿主自动加载。需要在仓库根目录安装并登记到 `config.yaml` 的 `plugins:`，然后重启 Gateway：
+本包已作为 editable 依赖登记在 `backend/pyproject.toml` 的 `extensions` 依赖组中，正常 `uv sync` / `uv run` 会安装并让 Gateway 直接导入。无需在 `config.yaml` 的 `plugins:` 中登记即可使用 Gateway 的 SQL 执行和 Agents API 配置解析。
 
-```bash
-make extension-install SOURCE="$(pwd)/backend/packages/extensions/data_agent"
-```
-
-安装后 `agent_name=data-agent` 的 `service_ability` 解析会命中本包的 `data-agent` 贡献；移除插件后不再回退 harness 旧实现，DataAgent 请求会因缺少可用 service ability 而失败。
+`extension install()` 仍要求宿主支持 `service_ability` 贡献；官方 harness 不支持该贡献，因此不要把本包作为插件启用（会按 `required` 规则报错）。
 
 ## 已删除的废弃依赖
 

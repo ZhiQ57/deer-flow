@@ -43,7 +43,7 @@
 | 前端 | Agent 类型缺少系统来源、只读状态等信息，卡片默认提供设置和删除 | 需要通用元数据和操作限制；保留现有 Agent 页面和聊天入口 |
 | 扩展注册 | 已能贡献工具、中间件、业务路由、服务、业务能力（`service_ability`）和业务状态合并，尚无本方案所需的完整系统定义与装配器契约 | 安装并启用后可按 `service_ability` 接管 DataAgent 的业务工具、中间件和状态；提示词与完整装配仍未接管 |
 
-DataAgent 的 harness 业务实现已删除。宿主只保留通用 `ServiceAbilityAdapter` 协议、Gateway 手动 SQL 路由使用的配置合同和 `deerflow.models.qwen_provider` 模型 provider；未在 `plugins:` 启用 `data-agent` 扩展时，DataAgent 请求会因缺少 service ability 而失败，不再回退旧实现。
+harness 已同步为官方 `upstream/main` 原样代码，其中不再包含 DataAgent 业务实现或 `service_ability` 合同。Gateway 通过 `app/gateway/service_ability.py` 直接引用本地扩展包 `data_agent`，并从 agent 的原始 `config.yaml` 读取官方 `AgentConfig` 会丢弃的 `service_ability` 块；扩展包以 editable 路径登记在 `backend/pyproject.toml` 的 `extensions` 依赖组。
 
 代码依据：[配置路径](../harness/deerflow/config/paths.py#L272)、[旧目录更新保护](../../app/gateway/routers/agents.py#L573)、[管理员接口](../../app/gateway/routers/admin_users.py#L36)、[前端 Agent 类型](../../../frontend/src/core/agents/types.ts#L24)。
 
@@ -268,7 +268,7 @@ DataAgent 可在包内管理记忆开关、模式、注入方式、读写策略�
 
 本项目采用 `backend/packages/extensions/<业务包>/` 作为开发源码目录，不将业务实现放入 `backend/packages/harness/deerflow/`。这是项目约定，不是官方自动扫描的目录。
 
-以下为 DataAgent 当前布局，源码迁移已完成，`service_ability` 选择与业务状态合并已接入宿主运行路径；提示词、Journal、Token 聚合和 SQL 快照校验仍待接入：
+以下为 DataAgent 当前布局，源码迁移已完成，Gateway 的 SQL 执行与 Agent 元数据已直接引用本地扩展包；官方 harness 运行装配尚未注入扩展的业务工具、中间件和状态合并，提示词、Journal、Token 聚合和 SQL 快照校验仍待接入：
 
 ```text
 backend/packages/extensions/data_agent/
