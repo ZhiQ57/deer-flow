@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from data_agent.integration.state import DataAgentThreadState
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from deerflow.agents.thread_state import ThreadState
 from deerflow.runtime.serialization import serialize_channel_values_for_api
 
 
@@ -34,9 +34,9 @@ def _service_state() -> dict:
 def test_service_states_checkpoint_round_trip_and_resume() -> None:
     """LangGraph checkpoint 必须完整恢复活动 DataAgent 快照。"""
     checkpointer = InMemorySaver()
-    builder = StateGraph(ThreadState)
+    builder = StateGraph(DataAgentThreadState)
 
-    def persist(_state: ThreadState) -> dict:
+    def persist(_state: DataAgentThreadState) -> dict:
         """写入唯一 DataAgent 服务状态。"""
         return {"service_states": [_service_state()]}
 

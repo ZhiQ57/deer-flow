@@ -4,7 +4,7 @@
 
 ## 诉求
 
-项目基于 DeerFlow harness 定制业务智能体，同时保留默认 Lead Agent 会话路径。当前 DataAgent 专用逻辑进入了核心装配、工具过滤和中间件，多次同步上游时产生冲突。目标是将业务定义、装配策略和实现放入独立包，继续复用官方 lead-agent、subagent、sandbox、tool use、检查点和审批机制。
+项目基于 DeerFlow harness 定制业务智能体，同时保留默认 Lead Agent 会话路径。迁移前 DataAgent 专用逻辑进入了核心装配、工具过滤和中间件，多次同步上游时产生冲突。目标是将业务定义、装配策略和实现放入独立包，继续复用官方 lead-agent、subagent、sandbox、tool use、检查点和审批机制。
 
 官方 Custom Agent 默认按用户隔离存储：
 
@@ -37,13 +37,13 @@
 | --- | --- | --- |
 | 配置存储 | 默认使用 per-user 文件目录，也支持 `agent_storage.backend: db`；旧共享目录仍有兼容回退 | 兼容回退不等于正式的系统 Agent 定义与授权机制 |
 | DataAgent 配置 | 位于 `backend/.deer-flow/agents/data-agent/` | 应迁入系统定义源，不向每个用户复制 |
-| 业务装配 | `service_ability` 的解析、工具过滤和业务中间件注入进入 Lead 等核心路径，配置也被重复加载 | 需要统一解析，并将业务装配移出核心 |
+| 业务装配 | Gateway 按真实所有者解析文件式 `service_ability`，在本次配置副本中加载 DataAgent 中间件，再调用原版官方装配器；包内四层提示词、七类标签和 `next_step` 已接通，歧义澄清复用原生 `ask_clarification` | 这条标签路径不等于下文完整的系统定义与可替换装配器契约 |
 | 系统 Agent 管理 | 尚无完整的系统定义提供器、逐用户许可和统一运行准入；管理员接口主要管理账号角色与禁用 | 需要新增通用管理能力，不为 DataAgent 单独增加一套账号角色 |
 | 用户配置 | 现有私人 Agent 接口允许模型、工具组、MCP、子代理等设置 | “私人 Agent 仅改提示词”是目标限制，需要服务端落实，不是当前已有行为 |
 | 前端 | Agent 类型缺少系统来源、只读状态等信息，卡片默认提供设置和删除 | 需要通用元数据和操作限制；保留现有 Agent 页面和聊天入口 |
-| 扩展注册 | 已能贡献工具、中间件、业务路由、服务、业务能力（`service_ability`）和业务状态合并，尚无本方案所需的完整系统定义与装配器契约 | 安装并启用后可按 `service_ability` 接管 DataAgent 的业务工具、中间件和状态；提示词与完整装配仍未接管 |
+| 扩展注册 | 官方宿主支持通用工具、中间件、路由与服务贡献，不支持本地 `service_ability` 注册合同；DataAgent 当前通过 Gateway 直接引用本地包接入 | 不应将旧 `data_agent.extension:install` 当作官方宿主已支持的业务装配插件 |
 
-harness 已同步为官方 `upstream/main` 原样代码，其中不再包含 DataAgent 业务实现或 `service_ability` 合同。Gateway 通过 `app/gateway/service_ability.py` 直接引用本地扩展包 `data_agent`，并从 agent 的原始 `config.yaml` 读取官方 `AgentConfig` 会丢弃的 `service_ability` 块；扩展包以 editable 路径登记在 `backend/pyproject.toml` 的 `extensions` 依赖组。
+harness 已同步为官方 `upstream/main` 原样代码，其中不再包含 DataAgent 业务实现或 `service_ability` 合同。Gateway 通过 `app/gateway/service_ability.py` 直接引用本地扩展包 `data_agent`，并从 agent 的原始 `config.yaml` 读取官方 `AgentConfig` 会丢弃的 `service_ability` 块；扩展包以 editable 路径登记在 `backend/pyproject.toml` 的 `extensions` 依赖组。当前已实现的四层提示词、七类卡片、`next_step`、原生澄清和消息合同见 [DataAgent 提示词与查询意图卡片](../../docs/DATA_AGENT_INTENT_LABELS.md)。
 
 代码依据：[配置路径](../harness/deerflow/config/paths.py#L272)、[旧目录更新保护](../../app/gateway/routers/agents.py#L573)、[管理员接口](../../app/gateway/routers/admin_users.py#L36)、[前端 Agent 类型](../../../frontend/src/core/agents/types.ts#L24)。
 
@@ -258,7 +258,7 @@ DataAgent 可在包内管理记忆开关、模式、注入方式、读写策略�
 - 仅隐藏模型可见工具、编写提示词或设置 skill 元数据，都不能替代实际执行检查。
 - 子代理会重新装配工具，必须继承真实用户、Agent 标识和工具上限，不能重新获得父代理已排除的业务能力。
 - 保留官方 `allowed_subagents`、Sandbox 和 HITL 机制，以及既有 MCP 外部能力接入方式。
-- SQL/RAG、业务子代理、标签、意图确认、SQL 服务和业务状态放入扩展包。业务状态使用扩展作用域及版本约定，不继续向默认线程状态和上下文硬编码 SQL 专用字段。当前源码迁移阶段仍保留原 harness 实现，待测试通过后再清理。
+- SQL/RAG、业务子代理、标签、`next_step`、SQL 服务和业务状态放入扩展包。歧义澄清不另建审批工具，直接复用官方 `ask_clarification` 和 `ClarificationMiddleware`。业务状态使用扩展作用域及版本约定，不继续向默认线程状态和上下文硬编码 SQL 专用字段。harness 中的旧业务实现已删除。
 - 现有手动 SQL 入口保持兼容，其实现可以迁入业务包或由适配层转发，但必须复用统一准入、线程绑定和执行授权。
 - DSN、schema、执行预算等仍由运维配置。普通用户不能通过创建、导入、复制 Agent 或提交上下文获得这些配置和系统能力。
 
@@ -268,7 +268,7 @@ DataAgent 可在包内管理记忆开关、模式、注入方式、读写策略�
 
 本项目采用 `backend/packages/extensions/<业务包>/` 作为开发源码目录，不将业务实现放入 `backend/packages/harness/deerflow/`。这是项目约定，不是官方自动扫描的目录。
 
-以下为 DataAgent 当前布局，源码迁移已完成，Gateway 的 SQL 执行与 Agent 元数据已直接引用本地扩展包；官方 harness 运行装配尚未注入扩展的业务工具、中间件和状态合并，提示词、Journal、Token 聚合和 SQL 快照校验仍待接入：
+以下为 DataAgent 当前布局，源码迁移已完成，Gateway 的 SQL 执行与 Agent 元数据已直接引用本地扩展包；官方运行装配会为具备 DataAgent 能力的 lead 注入业务提示词、标签工具和中间件，Journal、Token 聚合和 SQL 快照校验复用 `integration/` 适配器：
 
 ```text
 backend/packages/extensions/data_agent/
@@ -322,10 +322,10 @@ make extension-upgrade SOURCE="<开发包绝对路径>"
 - harness 中 35 个本地差异已全部建立源到目标映射；17 个新增文件迁入本包，18 个修改文件的业务差异抽取为 `integration/` 显式适配器。
 - 本包 38 个模块已使用官方最新提交 `2dc68b242` 的干净快照验证可导入。
 - `table_rag` 废弃依赖已删除；`sqlrag_retrieve` 外部 MCP 接口保留。
-- 扩展契约新增通用 `service_ability` 贡献点。安装并启用本包后，`agent_name=data-agent` 的装配会解析到扩展实现，工具过滤、业务中间件和业务状态合并均走 `data_agent.*`；harness 原实现仅作为未安装时的回退。
-- 已用真实 `_make_lead_agent` 装配和 LangGraph 图执行验证 `publish_query_labels` 被扩展中间件拦截（`test_data_agent_extension.py`）。
-- 提示词构造、Journal、Token 聚合、SQL 快照校验器、系统 Agent 授权与记忆服务注入仍未接入生产路径。
-- harness 原业务文件按用户要求保留，待用户完成测试后再决定删除或恢复。
+- 官方扩展契约没有新增本地 `service_ability` 贡献点；Gateway 通过 `app/gateway/service_ability.py` 和 `app/gateway/agent_factory.py` 直接读取文件式定义，为具备能力的 `data-agent` lead 追加配置式中间件，再调用未修改的官方装配器。
+- 已用真实官方 `assemble_lead_agent` 装配和 LangGraph 图执行验证 `publish_intent_labels` 被扩展中间件拦截，`stop` 结束回合、`auto` 继续执行，原生 `ask_clarification` 产生可恢复中断（`test_data_agent_extension.py`、`test_gateway_data_agent_runtime.py`）。
+- 提示词构造、七类标签、`next_step`、澄清提示词层、Journal、Token 聚合和 SQL 快照校验器已接入；系统 Agent 授权与记忆服务注入仍未实现。
+- harness 已整体替换为官方 `upstream/main` 原样代码，旧 DataAgent 业务实现及审批工具已从 harness 和扩展包删除。
 
 ### 迁移顺序
 

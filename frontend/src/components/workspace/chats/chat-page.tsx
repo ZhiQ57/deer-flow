@@ -506,6 +506,28 @@ export default function ChatPage() {
     },
     [currentKnowledgeScopeSnapshot, sendMessage, threadId],
   );
+  const handleSubmitIntentRevision = useCallback(
+    async (text: string) => {
+      let sent = false;
+      await sendMessage(threadId, { text, files: [] }, undefined, {
+        // A label revision is a visible user turn: unlike a hidden
+        // clarification answer, it appears in the transcript and starts a
+        // normal run so DataAgent can republish the labels.
+        ...(currentKnowledgeScopeSnapshot
+          ? {
+              additionalKwargs: {
+                [KNOWLEDGE_SCOPE_KEY]: currentKnowledgeScopeSnapshot,
+              },
+            }
+          : {}),
+        onSent: () => {
+          sent = true;
+        },
+      });
+      return sent;
+    },
+    [currentKnowledgeScopeSnapshot, sendMessage, threadId],
+  );
   const handleSubmitApproval = useCallback(
     (
       request: (typeof approvalRequests)[number],
@@ -718,6 +740,11 @@ export default function ChatPage() {
                     isMock || env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true"
                       ? undefined
                       : handleSubmitHumanInput
+                  }
+                  onSubmitIntentRevision={
+                    isMock || env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true"
+                      ? undefined
+                      : handleSubmitIntentRevision
                   }
                   canBranch={
                     !isNewThread &&

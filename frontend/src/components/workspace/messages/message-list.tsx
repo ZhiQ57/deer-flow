@@ -45,7 +45,6 @@ import {
 import {
   extractDataQueryLabelsArtifact,
   extractDataQuerySqlResultArtifact,
-  findLatestDataQueryIntentApprovalMessage,
   findLatestDataQueryIntentMessage,
 } from "@/core/messages/data-query";
 import {
@@ -346,6 +345,7 @@ export function MessageList({
   onRegenerateMessage,
   onEditAndRegenerateMessage,
   onSubmitHumanInput,
+  onSubmitIntentRevision,
   approvalRequests = [],
   approvalMetadataLoading = false,
   approvalMetadataError = false,
@@ -388,6 +388,8 @@ export function MessageList({
     request: HumanInputRequest,
     response: HumanInputResponse,
   ) => HumanInputSubmitResult | Promise<HumanInputSubmitResult>;
+  /** Send a visible label revision request; returns whether it was dispatched. */
+  onSubmitIntentRevision?: (text: string) => boolean | Promise<boolean>;
   approvalRequests?: readonly HitlApprovalRequest[];
   approvalMetadataLoading?: boolean;
   approvalMetadataError?: boolean;
@@ -1592,59 +1594,11 @@ export function MessageList({
                   group,
                   groupIndex,
                   <div className="w-full">
-                    <QueryIntentCard artifact={artifact} />
-                    {renderTokenUsage({
-                      messages: group.messages,
-                      turnUsageMessages,
-                    })}
-                  </div>,
-                );
-              } else if (group.type === "assistant:query-intent-approval") {
-                const approvalMessage =
-                  findLatestDataQueryIntentApprovalMessage(group.messages);
-                const humanInputRequest = approvalMessage
-                  ? extractHumanInputRequest(approvalMessage)
-                  : null;
-                if (!humanInputRequest) return null;
-                const answeredResponse =
-                  humanInputState.answeredResponses.get(
-                    humanInputRequest.request_id,
-                  ) ?? null;
-                const pending = pendingHumanInputRequestIds.has(
-                  humanInputRequest.request_id,
-                );
-                return withRunDuration(
-                  group,
-                  groupIndex,
-                  <div className="w-full">
-                    <MessageArtifactPathsContext.Provider
-                      value={artifactPaths}
-                    >
-                      <HumanInputCard
-                        key={humanInputRequest.request_id}
-                        answeredResponse={answeredResponse}
-                        disabled={
-                          thread.isLoading ||
-                          pending ||
-                          Boolean(answeredResponse) ||
-                          humanInputState.latestOpenRequestId !==
-                            humanInputRequest.request_id ||
-                          !onSubmitHumanInput
-                        }
-                        pending={pending}
-                        request={humanInputRequest}
-                        threadId={threadId}
-                        onSubmit={
-                          onSubmitHumanInput
-                            ? (response) =>
-                                handleSubmitHumanInput(
-                                  humanInputRequest,
-                                  response,
-                                )
-                            : undefined
-                        }
-                      />
-                    </MessageArtifactPathsContext.Provider>
+                    <QueryIntentCard
+                      artifact={artifact}
+                      disabled={thread.isLoading}
+                      onSubmitRevision={onSubmitIntentRevision}
+                    />
                     {renderTokenUsage({
                       messages: group.messages,
                       turnUsageMessages,

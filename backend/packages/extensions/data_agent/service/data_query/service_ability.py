@@ -26,10 +26,9 @@ class DataAgentServiceAbility:
 
     def build_tools(self) -> list[BaseTool]:
         """返回 DataAgent 当前阶段允许的业务工具。"""
-        from data_agent.tools.ask_intent_approval_tool import ask_intent_approval_tool
         from data_agent.tools.query_labels_tool import publish_query_labels_tool
 
-        return [publish_query_labels_tool, ask_intent_approval_tool]
+        return [publish_query_labels_tool]
 
     def filter_tools(self, tools: list[BaseTool]) -> list[BaseTool]:
         """收敛 DataAgent 的 SQLRAG MCP 工具面。
@@ -68,14 +67,10 @@ class DataAgentServiceAbility:
 
     def build_middlewares(self) -> list[AgentMiddleware]:
         """返回 DataAgent 当前阶段的业务 middleware。"""
-        from data_agent.middlewares.query_intent_approval_middleware import QueryIntentApprovalMiddleware
         from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
         # ADD: 业务 middleware 只挂在 DataAgent 适配器，默认 lead-agent 不受影响。
-        return [
-            QueryLabelsMiddleware(service_ability=self.config),
-            QueryIntentApprovalMiddleware(self.config),
-        ]
+        return [QueryLabelsMiddleware()]
 
     def public_metadata(self) -> dict[str, Any]:
         """返回能力的脱敏前端/运行 metadata。"""

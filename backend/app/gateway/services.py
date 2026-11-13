@@ -1352,14 +1352,14 @@ def resolve_agent_factory(assistant_id: str | None):
     same factory; the routing happens inside the assembly when it reads
     ``cfg["agent_name"]``.
 
-    The result is ``assemble_lead_agent``, which returns a
-    ``LeadAgentAssembly(graph, descriptor)`` rather than a bare graph, so every
-    consumer must unwrap ``.graph``. A third-party factory that still returns a
-    bare graph keeps working: the unwrap sites are type-checked, not assumed.
+    The Gateway dispatcher selects DataAgent's package middleware from the
+    final, owner-scoped agent definition and delegates to the native assembler.
+    It returns ``LeadAgentAssembly``; consumers unwrap ``.graph``. Third-party
+    factories returning a bare graph remain supported by those consumers.
     """
-    from deerflow.agents.lead_agent.agent import assemble_lead_agent
+    from app.gateway.agent_factory import assemble_gateway_agent
 
-    return assemble_lead_agent
+    return assemble_gateway_agent
 
 
 # Lead-agent recursion budget bounds. The Gateway must NOT trust a

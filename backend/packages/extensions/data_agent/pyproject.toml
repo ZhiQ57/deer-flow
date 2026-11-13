@@ -34,7 +34,7 @@ packages = [
 data_agent = "."
 
 [tool.setuptools.package-data]
-data_agent = ["deerflow-extension.json"]
+data_agent = ["deerflow-extension.json", "prompts/*.md"]
 
 [tool.ruff]
 line-length = 240

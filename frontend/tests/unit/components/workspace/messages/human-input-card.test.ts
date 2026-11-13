@@ -10,7 +10,6 @@ import {
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
 import {
-  createMultiQuestionChoiceResponse,
   type HumanInputRequest,
   type HumanInputResponse,
 } from "@/core/messages/human-input";
@@ -58,67 +57,6 @@ describe("HumanInputCard", () => {
 
     expect(html).toContain("Answered");
     expect(html).toContain("Answered: staging");
-    expect(html).toContain("disabled");
-  });
-
-  it("renders answered multi-question approval text without looping", () => {
-    const requestWithQuestions: HumanInputRequest = {
-      version: 1,
-      kind: "human_input_request",
-      source: "ask_intent_approval",
-      request_id: "data-query:req",
-      flow_id: "ABCDEFGH",
-      title: "Confirm query intent",
-      context: "Please confirm each query condition.",
-      input_mode: "multi_question_choice",
-      questions: [
-        {
-          id: "question_1",
-          question: "Should the time range be full year 2024?",
-          options: [
-            { id: "question_1_option_1", label: "Yes", value: "Yes" },
-            { id: "question_1_option_2", label: "No", value: "No" },
-          ],
-        },
-        {
-          id: "question_2",
-          question: "Use order amount or payment amount?",
-          options: [
-            {
-              id: "question_2_option_1",
-              label: "Order amount",
-              value: "Order amount",
-            },
-            {
-              id: "question_2_option_2",
-              label: "Payment amount",
-              value: "Payment amount",
-            },
-          ],
-        },
-      ],
-    };
-    const response = createMultiQuestionChoiceResponse(requestWithQuestions, [
-      {
-        question_id: "question_1",
-        option_id: "question_1_option_1",
-        value: "Yes",
-      },
-      {
-        question_id: "question_2",
-        option_id: "question_2_option_2",
-        value: "Payment amount",
-      },
-    ]);
-
-    const html = renderCard({
-      request: requestWithQuestions,
-      answeredResponse: response,
-    });
-
-    expect(html).toContain("Answered:");
-    expect(html).toContain("Yes");
-    expect(html).toContain("Payment amount");
     expect(html).toContain("disabled");
   });
 
@@ -253,98 +191,6 @@ describe("HumanInputCard", () => {
         receipts: ["A-1"],
       }),
     ).toEqual([]);
-  });
-
-  it("renders multiple questions and grouped options", () => {
-    const html = renderCard({
-      request: {
-        version: 1,
-        kind: "human_input_request",
-        source: "ask_intent_approval",
-        request_id: "data-query:req",
-        flow_id: "ABCDEFGH",
-        title: "Confirm query intent",
-        context: "Please confirm these query conditions.",
-        input_mode: "multi_question_choice",
-        questions: [
-          {
-            id: "question_1",
-            question: "Should the time range be full year 2024?",
-            options: [
-              {
-                id: "question_1_option_1",
-                label: "Yes",
-                value: "Yes",
-              },
-              {
-                id: "question_1_option_2",
-                label: "No, use the latest year",
-                value: "No, use the latest year",
-              },
-            ],
-          },
-          {
-            id: "question_2",
-            question: "Use order amount or payment amount?",
-            options: [
-              {
-                id: "question_2_option_1",
-                label: "Order amount",
-                value: "Order amount",
-              },
-              {
-                id: "question_2_option_2",
-                label: "Payment amount",
-                value: "Payment amount",
-              },
-            ],
-          },
-        ],
-      },
-    });
-
-    expect(html).toContain("Should the time range be full year 2024?");
-    expect(html).toContain("Use order amount or payment amount?");
-    expect(html).toContain("No, use the latest year");
-    expect(html).toContain("Payment amount");
-  });
-  it("renders an other-answer input for every multi-question item", () => {
-    const html = renderCard({
-      request: {
-        version: 1,
-        kind: "human_input_request",
-        source: "ask_intent_approval",
-        request_id: "data-query:req-english",
-        flow_id: "ABCDEFGH",
-        title: "Confirm query intent",
-        context: "Please confirm each query condition.",
-        input_mode: "multi_question_choice",
-        questions: [
-          {
-            id: "question_1",
-            question: "Should the time range be full year 2024?",
-            options: [
-              { id: "question_1_option_1", label: "Yes", value: "Yes" },
-            ],
-          },
-          {
-            id: "question_2",
-            question: "Use order amount or payment amount?",
-            options: [
-              {
-                id: "question_2_option_1",
-                label: "Order amount",
-                value: "Order amount",
-              },
-            ],
-          },
-        ],
-      },
-    });
-
-    expect(html.match(/Type another answer\.\.\./g)?.length).toBe(2);
-    expect(html).toContain("Should the time range be full year 2024?");
-    expect(html).toContain("Use order amount or payment amount?");
   });
 
   it("does not submit text with Enter while IME composition is active", () => {

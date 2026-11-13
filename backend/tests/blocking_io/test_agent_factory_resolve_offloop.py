@@ -1,6 +1,6 @@
 """Regression tests: the lead-agent assembly import must stay off the event loop.
 
-``resolve_agent_factory`` lazily imports ``deerflow.agents.lead_agent.agent``,
+``resolve_agent_factory`` lazily imports ``app.gateway.agent_factory``,
 which transitively imports the middlewares, authz, MCP and jsonschema chains —
 multiple seconds on a cold start. ``start_run`` is the single choke point every
 run-creation path flows through, so resolving it on the Gateway event loop
@@ -35,7 +35,7 @@ from deerflow.runtime import RunManager
 from deerflow.runtime.events.store.memory import MemoryRunEventStore
 from deerflow.runtime.runs.store.memory import MemoryRunStore
 
-LEAD_AGENT_MODULE = "deerflow.agents.lead_agent.agent"
+GATEWAY_FACTORY_MODULE = "app.gateway.agent_factory"
 
 
 @pytest.fixture
@@ -49,22 +49,22 @@ def _stub_app_config():
 def _install_probe_module(monkeypatch: pytest.MonkeyPatch, probe_file: Path) -> list[int]:
     """Replace the lead-agent module with a probe whose import records the thread.
 
-    ``from deerflow.agents.lead_agent.agent import assemble_lead_agent`` resolves
+    ``from app.gateway.agent_factory import assemble_gateway_agent`` resolves
     attributes through the module-level ``__getattr__`` (PEP 562), so whatever
     thread calls it is the thread that pays the import.
     """
     threads: list[int] = []
 
     def _getattr(name: str) -> object:
-        if name == "assemble_lead_agent":
+        if name == "assemble_gateway_agent":
             assert probe_file.read_text(encoding="utf-8") == "import probe"
             threads.append(threading.get_ident())
             return lambda **kwargs: SimpleNamespace(graph=object())
         raise AttributeError(name)
 
-    probe = types.ModuleType(LEAD_AGENT_MODULE)
+    probe = types.ModuleType(GATEWAY_FACTORY_MODULE)
     probe.__dict__["__getattr__"] = _getattr
-    monkeypatch.setitem(sys.modules, LEAD_AGENT_MODULE, probe)
+    monkeypatch.setitem(sys.modules, GATEWAY_FACTORY_MODULE, probe)
     return threads
 
 

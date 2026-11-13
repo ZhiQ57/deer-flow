@@ -14,7 +14,6 @@ import {
 
 import {
   isDataQueryInternalPayloadText,
-  isDataQueryIntentApprovalToolMessage,
   isDataQueryLabelsToolMessage,
   isDataQuerySqlResultToolMessage,
 } from "./data-query";
@@ -45,8 +44,6 @@ interface AssistantClarificationGroup extends GenericMessageGroup<"assistant:cla
 
 interface AssistantQueryIntentGroup extends GenericMessageGroup<"assistant:query-intent"> {}
 
-interface AssistantQueryIntentApprovalGroup extends GenericMessageGroup<"assistant:query-intent-approval"> {}
-
 interface AssistantQueryResultGroup extends GenericMessageGroup<"assistant:query-result"> {}
 
 interface AssistantSubagentGroup extends GenericMessageGroup<"assistant:subagent"> {}
@@ -67,7 +64,6 @@ export type MessageGroup =
   | AssistantPresentFilesGroup
   | AssistantClarificationGroup
   | AssistantQueryIntentGroup
-  | AssistantQueryIntentApprovalGroup
   | AssistantQueryResultGroup
   | AssistantSubagentGroup
   | AssistantScheduledTaskGroup;
@@ -169,7 +165,6 @@ export function getMessageGroups(
       last.type !== "assistant" &&
       last.type !== "assistant:clarification" &&
       last.type !== "assistant:query-intent" &&
-      last.type !== "assistant:query-intent-approval" &&
       last.type !== "assistant:query-result"
     ) {
       return last;
@@ -261,14 +256,6 @@ export function getMessageGroups(
         groups.push({
           id: message.id,
           type: "assistant:query-intent",
-          messages: [message],
-        });
-      } else if (isDataQueryIntentApprovalToolMessage(message)) {
-        // 审批请求单独成组，避免后续轮次误绑定到历史标签卡。
-        lastOpenGroup()?.messages.push(message);
-        groups.push({
-          id: message.id,
-          type: "assistant:query-intent-approval",
           messages: [message],
         });
       } else if (isDataQuerySqlResultToolMessage(message)) {

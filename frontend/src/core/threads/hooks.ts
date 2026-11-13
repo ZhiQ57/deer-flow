@@ -32,6 +32,10 @@ import { useI18n } from "../i18n/hooks";
 import type { Locale } from "../i18n/locale";
 import type { Translations } from "../i18n/locales";
 import {
+  dataQueryLabelsEventMessage,
+  mergeDataQueryLabelsMessages,
+} from "../messages/data-query";
+import {
   extractHitlApprovalRequests,
   type HitlApprovalRequest,
   type HitlApprovalResponse,
@@ -2118,6 +2122,13 @@ export function useThreadStream({
   const currentViewThreadId = displayThreadId ?? threadId ?? null;
   const currentViewThreadIdRef = useRef(currentViewThreadId);
   currentViewThreadIdRef.current = currentViewThreadId;
+  const [liveQueryLabels, setLiveQueryLabels] = useState<{
+    threadId: string | null;
+    messages: Message[];
+  }>({ threadId: currentViewThreadId, messages: [] });
+  useEffect(() => {
+    setLiveQueryLabels({ threadId: currentViewThreadId, messages: [] });
+  }, [currentViewThreadId]);
   // Optimistic messages shown before the server stream responds.
   const [optimisticMessages, setOptimisticMessages] = useState<Message[]>([]);
   const [optimisticThreadId, setOptimisticThreadId] = useState<string | null>(
@@ -2486,7 +2497,29 @@ export function useThreadStream({
           ? (event as { type: unknown }).type
           : undefined;
 
+      if (eventType === "data_query_labels") {
+        const message = dataQueryLabelsEventMessage(event);
+        if (message) {
+          const viewThreadId = currentViewThreadIdRef.current;
+          setLiveQueryLabels((previous) => ({
+            threadId: viewThreadId,
+            messages: [
+              ...(previous.threadId === viewThreadId
+                ? previous.messages
+                : []
+              ).filter((item) => item.id !== message.id),
+              message,
+            ],
+          }));
+        }
+        return;
+      }
+
       if (eventType === "stream_replay_gap") {
+        setLiveQueryLabels({
+          threadId: currentViewThreadIdRef.current,
+          messages: [],
+        });
         setOptimisticMessages([]);
         setOptimisticThreadId(null);
         setLiveMessagesThreadId(null);
@@ -3726,10 +3759,18 @@ export function useThreadStream({
       transientHistoryOrder,
       previouslyRenderedOrder,
     );
-    const merged = mergeMessages(
-      effectiveHistory,
-      renderMessages,
-      visibleOptimisticMessages,
+    const merged = mergeDataQueryLabelsMessages(
+      mergeMessages(
+        effectiveHistory,
+        renderMessages,
+        visibleOptimisticMessages,
+      ),
+      liveQueryLabels.threadId === currentViewThreadId
+        ? liveQueryLabels.messages.filter(
+            (message) =>
+              !message.id || !pendingSupersededMessageIds.has(message.id),
+          )
+        : EMPTY_MESSAGES,
     );
     const localTurnAnchor =
       localTurnAnchorRef.current?.threadId === currentViewThreadId
@@ -3785,6 +3826,8 @@ export function useThreadStream({
         );
   }, [
     currentViewThreadId,
+    liveQueryLabels,
+    pendingSupersededMessageIds,
     previouslyRenderedOrder,
     renderMessages,
     threadId,

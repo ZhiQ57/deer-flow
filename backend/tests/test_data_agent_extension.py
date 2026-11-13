@@ -5,13 +5,12 @@ from __future__ import annotations
 import ast
 import json
 import sys
-from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "packages" / "extensions"
 if str(PACKAGE_ROOT) not in sys.path:
@@ -45,24 +44,38 @@ def _config(**overrides):
 
 def _tool_call(name: str, args: dict, *, call_id: str = "call-1"):
     """Return the duck-typed request the middleware layer receives."""
+    from data_agent.tools.query_labels_tool import publish_query_labels_tool
+
     return SimpleNamespace(
+        tool=publish_query_labels_tool,
         tool_call={"id": call_id, "name": name, "args": args},
         state={},
         runtime=SimpleNamespace(context={}),
     )
 
 
+def _package_sources() -> list[Path]:
+    """Return package sources, excluding generated build and cache trees."""
+    package = PACKAGE_ROOT / "data_agent"
+    sources = []
+    for path in sorted(package.rglob("*.py")):
+        relative_parts = path.relative_to(package).parts
+        if any(part in {"build", "__pycache__"} or part.endswith(".egg-info") for part in relative_parts):
+            continue
+        sources.append(path)
+    return sources
+
+
 def test_migrated_modules_import_without_legacy_or_host_app_dependencies() -> None:
     """Every module imports, and none reaches back into the legacy harness path."""
     modules = []
-    package = PACKAGE_ROOT / "data_agent"
-    for path in sorted(package.rglob("*.py")):
+    for path in _package_sources():
         module = ".".join(path.relative_to(PACKAGE_ROOT).with_suffix("").parts).removesuffix(".__init__")
         modules.append(module)
         import_module(module)
 
     forbidden = ("app.", "deerflow.agents.service_agent", "table_rag")
-    for path in sorted(package.rglob("*.py")):
+    for path in _package_sources():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module:
@@ -138,199 +151,53 @@ def test_qwen_provider_marks_only_the_last_system_text_block() -> None:
     assert "cache_control" not in payload["messages"][1]
 
 
-def test_query_labels_middleware_returns_approval_decision_and_artifact() -> None:
-    """The labels middleware intercepts the tool call and emits a flow-bound result."""
+def test_query_labels_middleware_stop_ends_the_turn_with_the_artifact() -> None:
+    """next_step=stop exposes the structured labels; the graph exit is tested below."""
     from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
-    middleware = QueryLabelsMiddleware(service_ability=_config(confirmation_mode="on_ambiguity"))
+    middleware = QueryLabelsMiddleware()
     request = _tool_call(
-        "publish_query_labels",
+        "publish_intent_labels",
         {
-            "intent": "ranking",
-            "labels": [{"label": "意图", "value": "ranking", "source": "derived"}],
-            "approval_required": False,
+            "labels": {"query_title": "治疗周期排名", "query_type": "排名分析"},
+            "next_step": "stop",
+            "summary": "按治疗周期数排名",
         },
     )
 
-    result = middleware.wrap_tool_call(request, lambda _: pytest.fail("handler must not run"))
+    message = middleware.wrap_tool_call(request, lambda _: pytest.fail("handler must not run"))
 
-    message = result.update["messages"][0]
-    assert message.name == "publish_query_labels"
-    assert message.artifact["labels"][0]["label"] == "意图"
-    content = json.loads(message.content)
-    assert content["ok"] is True
-    assert content["approval_required"] is False
-    assert content["flow_id"].startswith("miss-flow-id-") is False
+    assert isinstance(message, ToolMessage)
+    assert message.name == "publish_intent_labels"
+    assert message.status == "success"
+    assert message.artifact["intent"] == "治疗周期排名"
+    assert message.artifact["summary"] == "按治疗周期数排名"
+    assert message.artifact["evidence"] == []
+    assert message.artifact["next_step"] == "stop"
+    assert message.artifact["labels"]["query_type"] == "排名分析"
+    assert json.loads(message.content) == {"ok": True, "next_step": "stop"}
 
 
-def test_query_labels_middleware_requires_approval_when_configured() -> None:
-    """confirmation_mode=always forces the approval tool even without ambiguity."""
+def test_query_labels_middleware_auto_updates_without_stopping_the_turn() -> None:
+    """next_step=auto only updates the message so the graph keeps running."""
     from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
-    middleware = QueryLabelsMiddleware(service_ability=_config(confirmation_mode="always"))
+    middleware = QueryLabelsMiddleware()
     request = _tool_call(
-        "publish_query_labels",
-        {"intent": "detail", "labels": [{"label": "意图", "value": "detail", "source": "user"}]},
+        "publish_intent_labels",
+        {"labels": {"query_title": "患者明细", "query_type": "明细查询"}, "next_step": "auto"},
     )
 
-    result = middleware.wrap_tool_call(request, lambda _: pytest.fail("handler must not run"))
-    content = json.loads(result.update["messages"][0].content)
+    message = middleware.wrap_tool_call(request, lambda _: pytest.fail("handler must not run"))
 
-    assert content["approval_required"] is True
-    assert content["next_tool"] == "ask_intent_approval"
-
-
-def test_intent_approval_middleware_pauses_with_a_human_input_request() -> None:
-    """A valid approval tool call becomes a structured request routed to END."""
-    from data_agent.middlewares.query_intent_approval_middleware import QueryIntentApprovalMiddleware
-
-    middleware = QueryIntentApprovalMiddleware(_config())
-    request = _tool_call(
-        "ask_intent_approval",
-        {
-            "flow_id": "FLOW1234",
-            "context": "请确认指标口径",
-            "asklist": [{"question": "使用哪个口径?", "options": ["成交总额", "订单金额"]}],
-        },
-    )
-
-    result = middleware.wrap_tool_call(request, lambda _: pytest.fail("handler must not run"))
-
-    message = result.update["messages"][0]
-    assert result.goto == "__end__"
-    assert message.artifact["kind"] == "data_query_intent_approval"
-    assert message.artifact["human_input"]["flow_id"] == "FLOW1234"
-    assert message.artifact["approval"]["status"] == "awaiting_confirmation"
-    assert message.artifact["human_input"]["questions"][0]["options"][1]["value"] == "订单金额"
+    assert isinstance(message, ToolMessage)
+    assert message.artifact["next_step"] == "auto"
+    assert message.artifact["labels"]["query_title"] == "患者明细"
+    assert json.loads(message.content) == {"ok": True, "next_step": "auto"}
 
 
-def test_intent_approval_middleware_rejects_missing_flow_id() -> None:
-    """The approval tool contract is enforced before a pause is created."""
-    from data_agent.middlewares.query_intent_approval_middleware import QueryIntentApprovalMiddleware
-
-    result = QueryIntentApprovalMiddleware(_config()).wrap_tool_call(
-        _tool_call("ask_intent_approval", {"asklist": [{"question": "确认?"}]}),
-        lambda _: pytest.fail("handler must not run"),
-    )
-
-    assert isinstance(result, ToolMessage)
-    assert result.status == "error"
-    assert "flow_id" in json.loads(result.content)["error"]
-
-
-def test_sql_stage_middleware_blocks_unapproved_delegation() -> None:
-    """A task call for the SQL subagent without an approved snapshot is rejected."""
-    from data_agent.middlewares.sql_stage_middleware import SqlStageMiddleware
-
-    middleware = SqlStageMiddleware(_config(), validator=SimpleNamespace(validate=lambda request: {}))
-    request = _tool_call("task", {"subagent_type": "sql-subagent", "prompt": "find sql"})
-
-    result = middleware.wrap_tool_call(request, lambda _: pytest.fail("handler must not run"))
-
-    message = result.update["messages"][0]
-    assert message.status == "error"
-    assert json.loads(message.content)["error_code"] == "SQL_STAGE_NOT_APPROVED"
-
-
-def test_sql_stage_middleware_revalidates_and_projects_approved_result() -> None:
-    """An approved envelope reaches the child and the result advances the stage."""
-    from data_agent.middlewares.sql_stage_middleware import SqlStageMiddleware
-
-    class Validator:
-        def validate(self, request):
-            assert request.snapshot_id == "snap-1"
-            return {"valid": True, "sql_sha256": "sha256:sql", "validation_digest": "sha256:validation"}
-
-    contract = {
-        "version": 1,
-        "kind": "data_query_sql_result",
-        "snapshot_id": "snap-1",
-        "data_source_id": "sales-pg",
-        "validation": {
-            "valid": True,
-            "snapshot_id": "snap-1",
-            "validation_digest": "sha256:validation",
-            "executable_sql": "SELECT region FROM public.orders LIMIT 10",
-            "sql_sha256": "sha256:sql",
-        },
-        "execution": {
-            "version": 1,
-            "ok": True,
-            "snapshot_id": "snap-1",
-            "validation_digest": "sha256:validation",
-            "rows": [{"region": "华东"}],
-        },
-    }
-    active = {
-        "service_name": "data_query",
-        "version": 1,
-        "turn_id": "turn-1",
-        "stage": "approved",
-        "snapshot_id": "snap-1",
-        "payload": {
-            "approval": {"status": "approved", "action": "execute"},
-            "retrieval": {"retrieval_digest": "rd", "evidences": [], "tables": [], "columns": [], "values": [], "join_graphs": []},
-            "labels": {"intent": "ranking", "labels": []},
-        },
-    }
-
-    @dataclass
-    class Request:
-        tool_call: dict
-        state: dict
-        runtime: object
-
-    request = Request(
-        tool_call={"id": "call-1", "name": "task", "args": {"subagent_type": "sql-subagent", "prompt": "find sql"}},
-        state={"service_states": [active]},
-        runtime=SimpleNamespace(
-            context={
-                "data_query_service_ability": {},
-                "data_query_sql_subagent_allowed": True,
-                "thread_id": "thread-1",
-                "run_id": "run-1",
-            }
-        ),
-    )
-
-    def handler(modified):
-        envelope = json.loads(modified.tool_call["args"]["prompt"])
-        assert envelope["kind"] == "data_query_sql_request"
-        assert envelope["snapshot_id"] == "snap-1"
-        assert envelope["thread_id"] == "thread-1"
-        return ToolMessage(
-            content="Result: done",
-            tool_call_id="call-1",
-            name="task",
-            artifact=contract,
-        )
-
-    result = SqlStageMiddleware(_config(), validator=Validator()).wrap_tool_call(request, handler)
-
-    assert result.update["service_states"][0]["stage"] == "succeeded"
-    assert result.update["messages"][0].artifact["kind"] == "data_query_sql_result"
-
-
-def test_sql_stage_keeps_only_the_first_sql_delegation() -> None:
-    """Parallel SQL delegations are limited without dropping unrelated calls."""
-    from data_agent.middlewares.sql_stage_middleware import SqlStageMiddleware
-
-    calls = [
-        {"id": "sql-1", "name": "task", "args": {"subagent_type": "sql-subagent"}},
-        {"id": "web-1", "name": "task", "args": {"subagent_type": "general-purpose"}},
-        {"id": "sql-2", "name": "task", "args": {"subagent_type": "sql-subagent"}},
-    ]
-    message = AIMessage(content="", tool_calls=calls)
-    middleware = SqlStageMiddleware(_config(), validator=SimpleNamespace(validate=lambda request: {}))
-
-    update = middleware.after_model({"messages": [message]}, SimpleNamespace())
-
-    retained = update["messages"][0].tool_calls
-    assert [call["id"] for call in retained] == ["sql-1", "web-1"]
-
-
-def test_integration_human_input_and_journal_keep_approval_replies() -> None:
-    """The migrated readers accept the extra flow id and persist the hidden reply."""
+def test_integration_human_input_and_journal_keep_clarification_replies() -> None:
+    """Native clarification replies persist; the retired approval source does not."""
     from data_agent.integration.human_input import read_human_input_response
     from data_agent.integration.journal import should_persist_human_input_message
 
@@ -338,9 +205,8 @@ def test_integration_human_input_and_journal_keep_approval_replies() -> None:
         "human_input_response": {
             "version": 1,
             "kind": "human_input_response",
-            "source": "ask_intent_approval",
+            "source": "ask_clarification",
             "request_id": "req-1",
-            "flow_id": "FLOW1234",
             "response_kind": "text",
             "value": "确认",
         },
@@ -348,10 +214,14 @@ def test_integration_human_input_and_journal_keep_approval_replies() -> None:
     }
 
     response = read_human_input_response(kwargs)
-    assert response["flow_id"] == "FLOW1234"
+    assert response["source"] == "ask_clarification"
+    assert "flow_id" not in response
     assert should_persist_human_input_message(HumanMessage(content="确认", additional_kwargs=kwargs)) is True
     assert should_persist_human_input_message(HumanMessage(content="普通消息")) is True
     assert should_persist_human_input_message(HumanMessage(name="summary", content="摘要")) is False
+
+    retired_source = {**kwargs, "human_input_response": {**kwargs["human_input_response"], "source": "ask_intent_approval"}}
+    assert should_persist_human_input_message(HumanMessage(content="确认", additional_kwargs=retired_source)) is False
 
 
 def test_integration_reads_legacy_sql_error_only_without_native_metadata() -> None:
@@ -448,17 +318,13 @@ def test_gateway_reads_service_ability_through_extension(monkeypatch) -> None:
     assert loaded.name == "data_query"
 
 
-def test_extract_builtin_candidate_does_not_mutate_the_global_tool_list() -> None:
-    """Only entity extraction is a builtin candidate; labels stay instance-scoped."""
+def test_business_tools_do_not_mutate_the_global_tool_list() -> None:
+    """Retired approval and extraction tools stay absent; labels are instance-scoped."""
     from data_agent.integration.tools import builtin_business_tools
+    from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
+    from data_agent.service.data_query.service_ability import DataAgentServiceAbility
 
-    tools = builtin_business_tools()
-
-    assert [tool.name for tool in tools] == ["entity_extract_tool"]
-
-
-def test_entity_extract_alias_map_normalization_is_preserved() -> None:
-    """The migrated entity tool keeps its input validation."""
-    from data_agent.tools.entity_extract_tool import normalize_alias_map
-
-    assert normalize_alias_map({" 黑金 ": " 高价值会员 "}) == {"黑金": "高价值会员"}
+    assert builtin_business_tools() == []
+    ability = DataAgentServiceAbility(_config())
+    assert [tool.name for tool in ability.build_tools()] == ["publish_intent_labels"]
+    assert [type(middleware) for middleware in ability.build_middlewares()] == [QueryLabelsMiddleware]

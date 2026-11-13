@@ -15,12 +15,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 
 from .human_input import read_human_input_response
 
-PERSISTED_HIDDEN_HUMAN_INPUT_RESPONSE_SOURCES = frozenset({"ask_clarification", "ask_intent_approval", "sandbox_network"})
-
-
-def with_intent_approval_source(sources: Iterable[str]) -> frozenset[str]:
-    """Add the local source while preserving host-owned response sources."""
-    return frozenset(sources) | {"ask_intent_approval"}
+PERSISTED_HIDDEN_HUMAN_INPUT_RESPONSE_SOURCES = frozenset({"ask_clarification", "sandbox_network"})
 
 
 def should_persist_human_input_message(

@@ -4,32 +4,12 @@ export type HumanInputMode =
   | "free_text"
   | "single_choice"
   | "choice_with_other"
-  | "multi_question_choice"
   | "form";
 
 export type HumanInputOption = {
   id: string;
   label: string;
   value: string;
-};
-
-export type HumanInputQuestion = {
-  id: string;
-  question: string;
-  options: HumanInputOption[];
-};
-
-export type HumanInputAnswer = {
-  question_id: string;
-  option_id: string;
-  value: string;
-};
-
-export type IntentApprovalAnswersPayload = {
-  kind: "intent_approval_answers";
-  flow_id: string;
-  answers: HumanInputAnswer[];
-  final_action: "execute" | "sql_only" | "cancel";
 };
 
 export type HumanInputFieldType =
@@ -66,7 +46,6 @@ export type HumanInputRequest = {
   context?: string | null;
   input_mode: HumanInputMode;
   options?: HumanInputOption[];
-  questions?: HumanInputQuestion[];
   fields?: HumanInputField[];
 };
 
@@ -452,7 +431,6 @@ function isHumanInputMode(value: unknown): value is HumanInputMode {
     value === "free_text" ||
     value === "single_choice" ||
     value === "choice_with_other" ||
-    value === "multi_question_choice" ||
     value === "form"
   );
 }
@@ -552,53 +530,6 @@ function parseOptions(value: unknown): HumanInputOption[] | undefined {
   return options;
 }
 
-/**
- * 解析多问题选择请求。
- *
- * Args:
- *   value: 后端 human_input.questions 原始值。
- *
- * Returns:
- *   校验后的问题数组；格式无效时返回 undefined。
- */
-function parseQuestions(value: unknown): HumanInputQuestion[] | undefined {
-  if (!Array.isArray(value) || value.length === 0) {
-    return undefined;
-  }
-
-  const questions: HumanInputQuestion[] = [];
-  const questionIds = new Set<string>();
-  for (const item of value) {
-    if (!isRecord(item)) {
-      return undefined;
-    }
-    const id = item.id;
-    const question = item.question;
-    const options = parseOptions(item.options);
-    if (
-      !isNonEmptyString(id) ||
-      questionIds.has(id) ||
-      !isNonEmptyString(question) ||
-      !options ||
-      options.length === 0
-    ) {
-      return undefined;
-    }
-
-    const optionIds = new Set<string>();
-    for (const option of options) {
-      if (optionIds.has(option.id)) {
-        return undefined;
-      }
-      optionIds.add(option.id);
-    }
-
-    questionIds.add(id);
-    questions.push({ id, question, options });
-  }
-  return questions;
-}
-
 function parseFields(value: unknown): HumanInputField[] | undefined {
   if (value === undefined) {
     return undefined;
@@ -684,23 +615,12 @@ export function parseHumanInputRequest(
     return null;
   }
 
-  const questions = parseQuestions(value.questions);
-  if (
-    value.input_mode === "multi_question_choice" &&
-    (!isNonEmptyString(value.flow_id) || !questions)
-  ) {
+  if (!isNonEmptyString(value.question)) {
     return null;
   }
-  if (
-    value.input_mode !== "multi_question_choice" &&
-    !isNonEmptyString(value.question)
-  ) {
-    return null;
-  }
-  if (
-    value.questions !== undefined &&
-    value.input_mode !== "multi_question_choice"
-  ) {
+  // `questions` belonged to the removed DataAgent multi-question approval
+  // protocol; a payload that still carries it is not a native clarification.
+  if (value.questions !== undefined) {
     return null;
   }
 
@@ -752,7 +672,6 @@ export function parseHumanInputRequest(
     ...(context !== undefined ? { context } : {}),
     input_mode: value.input_mode,
     ...(options ? { options } : {}),
-    ...(questions ? { questions } : {}),
     ...(fields ? { fields } : {}),
   };
 }
@@ -1024,105 +943,9 @@ export function createHumanInputTextResponse(
   };
 }
 
-/**
- * 构造多问题意图审批响应。
- *
- * Args:
- *   request: 当前多问题审批请求。
- *   answers: 每个问题对应的选项答案。
- *   finalAction: 审批完成后的动作。
- *
- * Returns:
- *   可通过 hidden human_input_response 提交的文本响应。
- */
-export function createMultiQuestionChoiceResponse(
-  request: HumanInputRequest,
-  answers: HumanInputAnswer[],
-  finalAction: IntentApprovalAnswersPayload["final_action"] = "execute",
-): HumanInputResponse {
-  if (!request.flow_id) {
-    throw new Error("Multi-question approval requires flow_id.");
-  }
-  return createHumanInputTextResponse(
-    request,
-    JSON.stringify({
-      kind: "intent_approval_answers",
-      flow_id: request.flow_id,
-      answers,
-      final_action: finalAction,
-    } satisfies IntentApprovalAnswersPayload),
-  );
-}
-
-/**
- * 解析 response.value 中保存的多问题意图审批答案。
- *
- * Args:
- *   response: 人机输入响应。
- *
- * Returns:
- *   合法的意图审批答案；其他响应返回 null。
- */
-export function parseIntentApprovalAnswers(
-  response: HumanInputResponse | null | undefined,
-): IntentApprovalAnswersPayload | null {
-  if (response?.response_kind !== "text") {
-    return null;
-  }
-
-  try {
-    const value: unknown = JSON.parse(response.value);
-    if (
-      !isRecord(value) ||
-      value.kind !== "intent_approval_answers" ||
-      !isNonEmptyString(value.flow_id) ||
-      (response.flow_id !== undefined && response.flow_id !== value.flow_id) ||
-      (value.final_action !== "execute" &&
-        value.final_action !== "sql_only" &&
-        value.final_action !== "cancel") ||
-      !Array.isArray(value.answers)
-    ) {
-      return null;
-    }
-
-    const answers: HumanInputAnswer[] = [];
-    for (const answer of value.answers) {
-      if (
-        !isRecord(answer) ||
-        !isNonEmptyString(answer.question_id) ||
-        !isNonEmptyString(answer.option_id) ||
-        typeof answer.value !== "string"
-      ) {
-        return null;
-      }
-      answers.push({
-        question_id: answer.question_id,
-        option_id: answer.option_id,
-        value: answer.value,
-      });
-    }
-
-    return {
-      kind: "intent_approval_answers",
-      flow_id: value.flow_id,
-      answers,
-      final_action: value.final_action,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export function buildHumanInputResponseText(
   request: HumanInputRequest,
   response: HumanInputResponse,
 ) {
-  const intentAnswers = parseIntentApprovalAnswers(response);
-  if (intentAnswers) {
-    const values = intentAnswers.answers
-      .map((answer) => answer.value)
-      .join("；");
-    return `意图审批答案：${values}`;
-  }
   return `For your clarification "${request.question ?? request.title ?? ""}", my answer is: ${response.value}`;
 }

@@ -8,7 +8,7 @@ import {
   ShieldCheckIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { useId, useMemo, useState, type KeyboardEvent } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,10 +29,7 @@ import {
   createHitlApprovalResponses,
   createHumanInputOptionResponse,
   createHumanInputTextResponse,
-  createMultiQuestionChoiceResponse,
   parseApprovalArgsSummary,
-  parseIntentApprovalAnswers,
-  type HumanInputAnswer,
   readHumanInputFormValue,
   type HitlApprovalDecision,
   type HitlApprovalRequest,
@@ -61,25 +58,6 @@ export function shouldSubmitHumanInputTextOnKeyDown(
     !event.shiftKey &&
     !isIMEComposing(event, isComposing)
   );
-}
-
-function areStringRecordsEqual(
-  left: Record<string, string>,
-  right: Record<string, string>,
-) {
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  if (leftKeys.length !== rightKeys.length) {
-    return false;
-  }
-
-  for (const key of leftKeys) {
-    if (left[key] !== right[key]) {
-      return false;
-    }
-  }
-
-  return true;
 }
 
 /**
@@ -288,12 +266,6 @@ export function HumanInputCard({
   const [invalidFieldNames, setInvalidFieldNames] = useState<Set<string>>(
     () => new Set(),
   );
-  const [selectedOptionIds, setSelectedOptionIds] = useState<
-    Record<string, string>
-  >({});
-  const [questionTexts, setQuestionTexts] = useState<Record<string, string>>(
-    {},
-  );
   const titleId = useId();
   const textInputId = useId();
   const formFieldIdBase = useId();
@@ -304,21 +276,6 @@ export function HumanInputCard({
     request.input_mode === "choice_with_other";
   const options = request.options ?? [];
   const fields = request.fields ?? [];
-  const questions = useMemo(() => request.questions ?? [], [request.questions]);
-  const answeredIntentApproval = useMemo(
-    () => parseIntentApprovalAnswers(answeredResponse),
-    [answeredResponse],
-  );
-  const answeredOptionIds = useMemo(
-    () =>
-      Object.fromEntries(
-        (answeredIntentApproval?.answers ?? []).map((answer) => [
-          answer.question_id,
-          answer.option_id,
-        ]),
-      ),
-    [answeredIntentApproval],
-  );
   const readOnly = !onSubmit;
   const isDisabled =
     disabled || pending || Boolean(answeredResponse) || readOnly;
@@ -329,42 +286,6 @@ export function HumanInputCard({
       : readOnly
         ? t.humanInput.readOnly
         : null;
-
-  useEffect(() => {
-    if (!answeredIntentApproval) {
-      return;
-    }
-
-    const nextSelectedOptionIds: Record<string, string> = {};
-    const nextQuestionTexts: Record<string, string> = {};
-
-    for (const answer of answeredIntentApproval.answers) {
-      const question = questions.find((item) => item.id === answer.question_id);
-      if (!question) {
-        continue;
-      }
-
-      const matchedOption = question.options.find(
-        (option) => option.id === answer.option_id,
-      );
-      if (matchedOption) {
-        nextSelectedOptionIds[answer.question_id] = matchedOption.id;
-      } else {
-        nextQuestionTexts[answer.question_id] = answer.value;
-      }
-    }
-
-    setSelectedOptionIds((current) =>
-      areStringRecordsEqual(current, nextSelectedOptionIds)
-        ? current
-        : nextSelectedOptionIds,
-    );
-    setQuestionTexts((current) =>
-      areStringRecordsEqual(current, nextQuestionTexts)
-        ? current
-        : nextQuestionTexts,
-    );
-  }, [answeredIntentApproval, questions]);
 
   const submitResponse = async (response: HumanInputResponse) => {
     if (isDisabled || !onSubmit) {
@@ -437,49 +358,6 @@ export function HumanInputCard({
       }
       void submitResponse(createHumanInputTextResponse(request, value));
     }
-  };
-
-  const getOtherAnswerOptionId = (questionId: string) => `${questionId}:other`;
-
-  /**
-   * 提交多问题审批答案。
-   *
-   * Args:
-   *   event: 表单提交事件。
-   *
-   * Returns:
-   *   无返回值。
-   */
-  const handleMultiQuestionSubmit = (event: { preventDefault(): void }) => {
-    event.preventDefault();
-    const answers: HumanInputAnswer[] = [];
-
-    for (const question of questions) {
-      const freeTextValue = questionTexts[question.id]?.trim();
-      if (freeTextValue) {
-        answers.push({
-          question_id: question.id,
-          option_id: getOtherAnswerOptionId(question.id),
-          value: freeTextValue,
-        });
-        continue;
-      }
-
-      const optionId = selectedOptionIds[question.id];
-      const option = question.options.find((item) => item.id === optionId);
-      if (!option) {
-        setError(t.humanInput.emptyError);
-        return;
-      }
-      answers.push({
-        question_id: question.id,
-        option_id: option.id,
-        value: option.value,
-      });
-    }
-
-    setError("");
-    void submitResponse(createMultiQuestionChoiceResponse(request, answers));
   };
 
   const submitFooter = (
@@ -562,125 +440,6 @@ export function HumanInputCard({
                 components={markdownComponents}
               />
             </div>
-          ) : null}
-
-          {request.input_mode === "multi_question_choice" ? (
-            <form className="space-y-4" onSubmit={handleMultiQuestionSubmit}>
-              {questions.map((question, questionIndex) => {
-                const selectedOptionId =
-                  answeredOptionIds[question.id] ??
-                  selectedOptionIds[question.id];
-                const answerDraft = questionTexts[question.id] ?? "";
-                const questionTextInputId = `${textInputId}-${question.id}`;
-
-                return (
-                  <fieldset
-                    key={question.id}
-                    className="border-border/70 space-y-3 rounded-md border p-3"
-                    disabled={isDisabled}
-                  >
-                    <legend className="flex items-center gap-2 px-1 text-sm font-medium">
-                      <span className="bg-primary/10 text-primary flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold">
-                        {questionIndex + 1}
-                      </span>
-                      <span className="min-w-0 break-words">
-                        {question.question}
-                      </span>
-                    </legend>
-                    <div className="grid gap-2">
-                      {question.options.map((option) => {
-                        const selected = selectedOptionId === option.id;
-                        return (
-                          <Button
-                            key={option.id}
-                            aria-pressed={selected}
-                            className="min-h-11 w-full justify-start rounded-md px-3 py-2 text-left leading-5 whitespace-normal"
-                            disabled={isDisabled}
-                            type="button"
-                            variant={selected ? "secondary" : "outline"}
-                            onClick={() => {
-                              setError("");
-                              setSelectedOptionIds((current) => ({
-                                ...current,
-                                [question.id]: option.id,
-                              }));
-                              setQuestionTexts((current) => ({
-                                ...current,
-                                [question.id]: "",
-                              }));
-                            }}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span className="border-input flex size-4 shrink-0 items-center justify-center rounded-full border">
-                                {selected ? (
-                                  <CheckIcon className="size-3" />
-                                ) : null}
-                              </span>
-                              <span className="min-w-0 wrap-break-word whitespace-pre-wrap">
-                                {option.label}
-                              </span>
-                            </span>
-                          </Button>
-                        );
-                      })}
-                    </div>
-                    <div className="space-y-2">
-                      <div className="text-muted-foreground text-xs">
-                        {t.humanInput.otherLabel}
-                      </div>
-                      <Input
-                        aria-invalid={Boolean(error)}
-                        aria-label={`${question.question} - ${t.humanInput.otherLabel}`}
-                        className="h-10 text-sm"
-                        disabled={isDisabled}
-                        id={questionTextInputId}
-                        placeholder={t.humanInput.otherPlaceholder}
-                        value={answerDraft}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setError("");
-                          setQuestionTexts((current) => ({
-                            ...current,
-                            [question.id]: value,
-                          }));
-                          if (value.trim()) {
-                            setSelectedOptionIds((current) => ({
-                              ...current,
-                              [question.id]: "",
-                            }));
-                          }
-                        }}
-                      />
-                    </div>
-                  </fieldset>
-                );
-              })}
-              <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-                {error ? (
-                  <p className="text-destructive text-sm">{error}</p>
-                ) : answeredIntentApproval ? (
-                  <p className="text-muted-foreground text-sm">
-                    {t.humanInput.answeredValue(
-                      answeredIntentApproval.answers
-                        .map((answer) => answer.value)
-                        .join("，"),
-                    )}
-                  </p>
-                ) : (
-                  <span />
-                )}
-                <Button
-                  className="min-w-24"
-                  disabled={isDisabled}
-                  type="submit"
-                >
-                  {pending ? (
-                    <Loader2Icon className="size-4 animate-spin" />
-                  ) : null}
-                  {t.humanInput.submit}
-                </Button>
-              </div>
-            </form>
           ) : null}
 
           {isForm ? (
@@ -795,7 +554,7 @@ export function HumanInputCard({
             </div>
           ) : null}
 
-          {request.input_mode !== "multi_question_choice" && allowText ? (
+          {allowText ? (
             <form className="space-y-2" onSubmit={handleTextSubmit}>
               <label className="sr-only" htmlFor={textInputId}>
                 {t.humanInput.otherLabel}
@@ -851,10 +610,7 @@ export function HumanInputCard({
             </form>
           ) : null}
 
-          {request.input_mode !== "multi_question_choice" &&
-          !allowText &&
-          !isForm &&
-          answeredResponse ? (
+          {!allowText && !isForm && answeredResponse ? (
             <p className="text-muted-foreground text-sm" aria-live="polite">
               {t.humanInput.answeredValue(answeredResponse.value)}
             </p>

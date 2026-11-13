@@ -8,13 +8,11 @@ import {
   buildInitialHumanInputFormValues,
   createHumanInputOptionResponse,
   createHumanInputTextResponse,
-  createMultiQuestionChoiceResponse,
   deriveHumanInputThreadState,
   extractHumanInputRequest,
   extractHumanInputResponse,
   hasOpenHumanInputRequest,
   parseHumanInputRequest,
-  parseIntentApprovalAnswers,
   readHumanInputFormValue,
   shouldClearPendingHumanInputOnThreadError,
 } from "@/core/messages/human-input";
@@ -606,98 +604,39 @@ test("derives answered state for a form request answered by text", () => {
   expect(state.latestOpenRequestId).toBeNull();
 });
 
-test("parses multi-question requests and creates flow-bound JSON answers", () => {
-  const request = parseHumanInputRequest({
-    version: 1,
-    kind: "human_input_request",
-    source: "ask_intent_approval",
-    request_id: "data-query:req",
-    flow_id: "ABCDEFGH",
-    title: "Confirm query intent",
-    context: "Please confirm these query conditions.",
-    input_mode: "multi_question_choice",
-    questions: [
-      {
-        id: "question_1",
-        question: "Should the time range be full year 2024?",
-        options: [
-          {
-            id: "question_1_option_1",
-            label: "Yes",
-            value: "Yes",
-          },
-        ],
-      },
-      {
-        id: "question_2",
-        question: "Use order amount or payment amount?",
-        options: [
-          {
-            id: "question_2_option_2",
-            label: "Payment amount",
-            value: "Payment amount",
-          },
-        ],
-      },
-    ],
-  });
-
-  expect(request).not.toBeNull();
-  const response = createMultiQuestionChoiceResponse(request!, [
-    {
-      question_id: "question_1",
-      option_id: "question_1_option_1",
-      value: "Yes",
-    },
-    {
-      question_id: "question_2",
-      option_id: "question_2_option_2",
-      value: "Payment amount",
-    },
-  ]);
-
-  expect(response.flow_id).toBe("ABCDEFGH");
-  expect(parseIntentApprovalAnswers(response)).toEqual({
-    kind: "intent_approval_answers",
-    flow_id: "ABCDEFGH",
-    answers: [
-      {
-        question_id: "question_1",
-        option_id: "question_1_option_1",
-        value: "Yes",
-      },
-      {
-        question_id: "question_2",
-        option_id: "question_2_option_2",
-        value: "Payment amount",
-      },
-    ],
-    final_action: "execute",
-  });
-});
-
-test("rejects multi-question requests without flow_id or valid options", () => {
-  const base = {
-    version: 1,
-    kind: "human_input_request",
-    source: "ask_intent_approval",
-    request_id: "data-query:req",
-    input_mode: "multi_question_choice",
-    questions: [
-      {
-        id: "question_1",
-        question: "Should the time range be full year 2024?",
-        options: [{ id: "option_1", label: "Yes", value: "Yes" }],
-      },
-    ],
-  };
-
-  expect(parseHumanInputRequest(base)).toBeNull();
+test("rejects the removed multi-question approval protocol", () => {
   expect(
     parseHumanInputRequest({
-      ...base,
+      version: 1,
+      kind: "human_input_request",
+      source: "ask_intent_approval",
+      request_id: "data-query:req",
       flow_id: "ABCDEFGH",
-      questions: [{ ...base.questions[0], options: [] }],
+      input_mode: "multi_question_choice",
+      questions: [
+        {
+          id: "question_1",
+          question: "Should the time range be full year 2024?",
+          options: [{ id: "option_1", label: "Yes", value: "Yes" }],
+        },
+      ],
+    }),
+  ).toBeNull();
+  expect(
+    parseHumanInputRequest({
+      version: 1,
+      kind: "human_input_request",
+      source: "ask_clarification",
+      request_id: "clarification:req",
+      question: "Which environment?",
+      input_mode: "free_text",
+      questions: [
+        {
+          id: "question_1",
+          question: "Legacy question",
+          options: [{ id: "option_1", label: "Yes", value: "Yes" }],
+        },
+      ],
     }),
   ).toBeNull();
 });
@@ -705,23 +644,18 @@ test("rejects multi-question requests without flow_id or valid options", () => {
 test("does not mark a flow-bound request answered by a mismatched response", () => {
   const requestMessage = {
     type: "tool",
-    name: "ask_intent_approval",
+    name: "ask_clarification",
     content: "fallback",
     artifact: {
       human_input: {
         version: 1,
         kind: "human_input_request",
-        source: "ask_intent_approval",
+        source: "ask_clarification",
         request_id: "data-query:req",
         flow_id: "ABCDEFGH",
-        input_mode: "multi_question_choice",
-        questions: [
-          {
-            id: "question_1",
-            question: "Should the time range be full year 2024?",
-            options: [{ id: "option_1", label: "Yes", value: "Yes" }],
-          },
-        ],
+        question: "Should the time range be full year 2024?",
+        input_mode: "single_choice",
+        options: [{ id: "option_1", label: "Yes", value: "Yes" }],
       },
     },
   } as unknown as Message;
@@ -733,7 +667,7 @@ test("does not mark a flow-bound request answered by a mismatched response", () 
       human_input_response: {
         version: 1,
         kind: "human_input_response",
-        source: "ask_intent_approval",
+        source: "ask_clarification",
         request_id: "data-query:req",
         flow_id: "DIFFERENT",
         response_kind: "text",

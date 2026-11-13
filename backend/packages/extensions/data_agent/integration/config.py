@@ -14,7 +14,7 @@ from deerflow.config.extensions_config import ExtensionsConfig, McpServerConfig
 from deerflow.config.tool_progress_config import ToolProgressConfig
 from pydantic import Field
 
-DEFAULT_PROGRESS_EXEMPT_TOOLS = frozenset({"ask_clarification", "ask_intent_approval", "write_todos", "present_files", "task"})
+DEFAULT_PROGRESS_EXEMPT_TOOLS = frozenset({"ask_clarification", "write_todos", "present_files", "task"})
 
 
 class DataAgentConfig(AgentConfig):

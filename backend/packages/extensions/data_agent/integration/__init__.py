@@ -35,7 +35,6 @@ _EXPORTS = {
     "prompt_skill_names": ".assembly",
     "effective_subagent_enabled": ".subagents",
     "should_persist_human_input_message": ".journal",
-    "with_intent_approval_source": ".journal",
     "TokenUsageAggregation": ".token_usage",
     "aggregate_token_usage_rows": ".token_usage",
     "select_token_usage_runs": ".token_usage",

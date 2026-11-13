@@ -740,7 +740,6 @@ function getToolCallKind(name: string) {
     case "str_replace":
     case "bash":
     case "ask_clarification":
-    case "ask_intent_approval":
     case "write_todos":
     case "schedule_task":
     case "stop_scheduled_task":
@@ -1131,14 +1130,6 @@ function ToolCall({
       </ChainOfThoughtStep>
     );
   } else if (kind === "ask_clarification") {
-    return (
-      <ChainOfThoughtStep
-        key={id}
-        label={resolveLabel(t.toolCalls.needYourHelp)}
-        icon={MessageCircleQuestionMarkIcon}
-      ></ChainOfThoughtStep>
-    );
-  } else if (kind === "ask_intent_approval") {
     return (
       <ChainOfThoughtStep
         key={id}

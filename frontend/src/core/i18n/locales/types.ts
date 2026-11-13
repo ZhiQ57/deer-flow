@@ -1,6 +1,48 @@
 import type { LucideIcon } from "lucide-react";
 
 export interface Translations {
+  queryIntent: {
+    title: string;
+    description: string;
+    waitingForConfirmation: string;
+    autoContinue: string;
+    queryTitle: string;
+    queryObjects: string;
+    queryType: string;
+    businessMetrics: string;
+    analysisDimensions: string;
+    filters: string;
+    conditions: string;
+    timeRange: string;
+    timeBasis: string;
+    granularity: string;
+    sortingAndLimit: string;
+    presentation: string;
+    fields: string;
+    resultFormats: string;
+    notSpecified: string;
+    adjustHint: string;
+    edit: string;
+    save: string;
+    cancel: string;
+    submitChanges: string;
+    submitting: string;
+    submitFailed: string;
+    startDate: string;
+    endDate: string;
+    sortBy: string;
+    limit: string;
+    dateRange: (start: string, end: string) => string;
+    fromDate: (date: string) => string;
+    untilDate: (date: string) => string;
+    limitCount: (limit: number) => string;
+    evidenceCount: (count: number) => string;
+    sources: Record<"user" | "database" | "derived", string>;
+    legacyIntents: Record<string, string>;
+    queryTypes: Record<string, string>;
+    timeGranularities: Record<string, string>;
+    formats: Record<string, string>;
+  };
   usage: {
     title: string;
     description: string;

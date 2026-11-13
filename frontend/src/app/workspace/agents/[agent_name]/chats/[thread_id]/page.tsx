@@ -428,6 +428,28 @@ export default function AgentChatPage() {
     },
     [agent_name, currentKnowledgeScopeSnapshot, sendMessage, threadId],
   );
+  const handleSubmitIntentRevision = useCallback(
+    async (text: string) => {
+      let sent = false;
+      await sendMessage(
+        threadId,
+        { text, files: [] },
+        { agent_name },
+        {
+          // A revision is a visible user turn: it appears in the transcript
+          // and starts a normal run so DataAgent can republish the labels.
+          additionalKwargs: currentKnowledgeScopeSnapshot
+            ? { [KNOWLEDGE_SCOPE_KEY]: currentKnowledgeScopeSnapshot }
+            : undefined,
+          onSent: () => {
+            sent = true;
+          },
+        },
+      );
+      return sent;
+    },
+    [agent_name, currentKnowledgeScopeSnapshot, sendMessage, threadId],
+  );
   const handleSubmitApproval = useCallback(
     (
       request: (typeof approvalRequests)[number],
@@ -636,6 +658,11 @@ export default function AgentChatPage() {
                     isMock || env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true"
                       ? undefined
                       : handleSubmitHumanInput
+                  }
+                  onSubmitIntentRevision={
+                    isMock || env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY === "true"
+                      ? undefined
+                      : handleSubmitIntentRevision
                   }
                 />
               </div>

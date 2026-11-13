@@ -12,37 +12,57 @@ export type QueryIntentLabel = {
 
 export type QueryIntentEvidence = Record<string, unknown>;
 
-export type QueryIntentApprovalPolicy = {
-  flow_id: string;
-  required: boolean;
-  reason: string;
-  next_tool: string | null;
+export type QueryIntentNextStep = "stop" | "auto";
+
+export const QUERY_TYPES = [
+  "明细查询",
+  "单值统计",
+  "分组统计",
+  "趋势分析",
+  "对比分析",
+  "排名分析",
+  "分布分析",
+  "交叉分析",
+] as const;
+
+export const TIME_GRANULARITIES = ["日", "周", "月", "季度", "年"] as const;
+export const RESULT_FORMATS = [
+  "文字回答",
+  "数据表格",
+  "柱状图",
+  "折线图",
+  "饼图",
+] as const;
+
+export type QueryIntentLabels = {
+  query_title: string;
+  query_objects: string[];
+  query_type: (typeof QUERY_TYPES)[number] | null;
+  business_metrics: string[];
+  analysis_dimensions: string[];
+  filters: {
+    conditions: string[];
+    time: {
+      start_date: string | null;
+      end_date: string | null;
+      time_basis: string | null;
+      granularity: (typeof TIME_GRANULARITIES)[number] | null;
+    };
+    sort_by: string[];
+    limit: number | null;
+  };
+  presentation: {
+    fields: string[];
+    result_formats: (typeof RESULT_FORMATS)[number][];
+  };
 };
 
 export type QueryIntentArtifact = {
   intent: string;
   summary?: string | null;
-  labels: QueryIntentLabel[];
+  labels: QueryIntentLabels | QueryIntentLabel[];
   evidence: QueryIntentEvidence[];
-  approval: QueryIntentApprovalPolicy;
-};
-
-export type QueryIntentApprovalArtifact = {
-  version: 1;
-  kind: "data_query_intent_approval";
-  service_name: "data_query";
-  flow_id: string;
-  human_input: unknown;
-  approval: {
-    version: 1;
-    flow_id: string;
-    status: "awaiting_confirmation" | "approved" | "cancelled";
-    action: "execute" | "sql_only" | "cancel" | null;
-    source: "human" | null;
-    request_id: string;
-    tool_call_id: string;
-  };
-  approval_result?: Record<string, unknown>;
+  next_step: QueryIntentNextStep;
 };
 
 export type QuerySqlResultArtifact = {
@@ -90,7 +110,7 @@ export type QuerySqlResultArtifact = {
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readMessageArtifact(message: Message): unknown {
@@ -284,150 +304,274 @@ function parseEvidence(value: unknown): QueryIntentEvidence | null {
   return isRecord(value) ? value : null;
 }
 
-function parseApprovalPolicy(value: unknown): QueryIntentApprovalPolicy | null {
-  if (!isRecord(value)) return null;
+function parseNextStep(value: unknown): QueryIntentNextStep | null {
+  return value === "stop" || value === "auto" ? value : null;
+}
+
+/**
+ * Map the removed `approval.required` flag of historical artifacts.
+ *
+ * Old threads keep their persisted labels; only the approval policy is
+ * translated into the new flow control, never rendered as an approval card.
+ */
+function legacyApprovalNextStep(value: unknown): QueryIntentNextStep | null {
+  if (!isRecord(value) || typeof value.required !== "boolean") return null;
+  return value.required ? "stop" : "auto";
+}
+
+/** Resolve `next_step`, falling back to stop for malformed or absent values. */
+function resolveNextStep(value: Record<string, unknown>): QueryIntentNextStep {
+  if (value.next_step !== undefined) {
+    return parseNextStep(value.next_step) ?? "stop";
+  }
+  return legacyApprovalNextStep(value.approval) ?? "stop";
+}
+
+function parseStringList(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
   if (
-    !isBoundedString(value.flow_id, 200) ||
-    typeof value.required !== "boolean" ||
-    !isBoundedString(value.reason, 500) ||
-    (value.next_tool !== null &&
-      value.next_tool !== undefined &&
-      !isBoundedString(value.next_tool, 100))
+    !Array.isArray(value) ||
+    value.length > 100 ||
+    value.some((item) => !isBoundedString(item, 200))
   ) {
     return null;
   }
+  return (value as string[]).map((item) => item.trim());
+}
+
+function isOptionalString(
+  value: unknown,
+  max: number,
+): value is string | null | undefined {
+  return value === undefined || value === null || isBoundedString(value, max);
+}
+
+function isOptionalEnum<T extends string>(
+  value: unknown,
+  options: readonly T[],
+): value is T | null | undefined {
+  return (
+    value === undefined ||
+    value === null ||
+    options.some((item) => item === value)
+  );
+}
+
+function isOptionalDate(value: unknown): value is string | null | undefined {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
+function parseStructuredLabels(value: unknown): QueryIntentLabels | null {
+  if (!isRecord(value) || !isBoundedString(value.query_title, 100)) return null;
+  if (!isOptionalEnum(value.query_type, QUERY_TYPES)) return null;
+
+  const queryObjects = parseStringList(value.query_objects);
+  const businessMetrics = parseStringList(value.business_metrics);
+  const analysisDimensions = parseStringList(value.analysis_dimensions);
+  const filters = value.filters ?? {};
+  const presentation = value.presentation ?? {};
+  if (
+    !queryObjects ||
+    !businessMetrics ||
+    !analysisDimensions ||
+    !isRecord(filters) ||
+    !isRecord(presentation)
+  )
+    return null;
+
+  const conditions = parseStringList(filters.conditions);
+  const sortBy = parseStringList(filters.sort_by);
+  const time = filters.time ?? {};
+  const fields = parseStringList(presentation.fields);
+  const resultFormats = parseStringList(presentation.result_formats);
+  if (!conditions || !sortBy || !isRecord(time) || !fields || !resultFormats)
+    return null;
+  if (
+    !isOptionalDate(time.start_date) ||
+    !isOptionalDate(time.end_date) ||
+    (time.start_date && time.end_date && time.start_date > time.end_date) ||
+    !isOptionalString(time.time_basis, 200) ||
+    !isOptionalEnum(time.granularity, TIME_GRANULARITIES) ||
+    (filters.limit !== undefined &&
+      filters.limit !== null &&
+      (typeof filters.limit !== "number" ||
+        !Number.isSafeInteger(filters.limit) ||
+        filters.limit < 1)) ||
+    resultFormats.some(
+      (format) => !RESULT_FORMATS.some((allowed) => allowed === format),
+    )
+  )
+    return null;
+
   return {
-    flow_id: value.flow_id,
-    required: value.required,
-    reason: value.reason,
-    next_tool: typeof value.next_tool === "string" ? value.next_tool : null,
+    query_title: value.query_title.trim(),
+    query_objects: queryObjects,
+    query_type: value.query_type ?? null,
+    business_metrics: businessMetrics,
+    analysis_dimensions: analysisDimensions,
+    filters: {
+      conditions,
+      time: {
+        start_date: time.start_date ?? null,
+        end_date: time.end_date ?? null,
+        time_basis:
+          typeof time.time_basis === "string" ? time.time_basis.trim() : null,
+        granularity: time.granularity ?? null,
+      },
+      sort_by: sortBy,
+      limit: typeof filters.limit === "number" ? filters.limit : null,
+    },
+    presentation: {
+      fields,
+      result_formats:
+        resultFormats as QueryIntentLabels["presentation"]["result_formats"],
+    },
   };
 }
 
 export function parseDataQueryLabelsArtifact(
   value: unknown,
 ): QueryIntentArtifact | null {
-  if (!isRecord(value)) return null;
-  if (!isBoundedString(value.intent, 100)) {
-    return null;
-  }
-  if (
-    value.summary !== undefined &&
-    value.summary !== null &&
-    !isBoundedString(value.summary, 500)
-  )
-    return null;
-  if (
-    !Array.isArray(value.labels) ||
-    value.labels.length === 0 ||
-    value.labels.length > 30
-  )
-    return null;
+  if (!isRecord(value) || !isBoundedString(value.intent, 100)) return null;
+  if (!isOptionalString(value.summary, 500)) return null;
   if (!Array.isArray(value.evidence) || value.evidence.length > 30) return null;
-  const labels = value.labels.map(parseLabel);
+
+  let labels: QueryIntentArtifact["labels"];
+  if (Array.isArray(value.labels)) {
+    // Old conversations keep their original labels and provenance.
+    if (value.labels.length === 0 || value.labels.length > 30) return null;
+    const legacyLabels = value.labels.map(parseLabel);
+    if (legacyLabels.some((label) => label === null)) return null;
+    labels = legacyLabels as QueryIntentLabel[];
+  } else {
+    const structuredLabels = parseStructuredLabels(value.labels);
+    if (!structuredLabels) return null;
+    labels = structuredLabels;
+  }
+
   const evidence = value.evidence.map(parseEvidence);
-  if (
-    labels.some((label) => label === null) ||
-    evidence.some((item) => item === null)
-  )
-    return null;
-  const approval = parseApprovalPolicy(value.approval);
-  if (!approval) return null;
+  if (evidence.some((item) => item === null)) return null;
   return {
     intent: value.intent,
-    summary: value.summary === undefined ? undefined : value.summary,
-    labels: labels as QueryIntentLabel[],
+    summary: value.summary,
+    labels,
     evidence: evidence as QueryIntentEvidence[],
-    approval,
+    next_step: resolveNextStep(value),
   };
 }
 
 /**
- * 解析 ask_intent_approval 工具返回的新审批 artifact。
+ * Parse the `publish_intent_labels` ToolMessage content.
  *
- * Args:
- *   value: ToolMessage.artifact 原始值。
- *
- * Returns:
- *   合法审批 artifact；格式不匹配时返回 null。
+ * The artifact carries the full labels; the content repeats the flow control
+ * as `{"ok": true, "next_step": "stop" | "auto"}`. An unknown `next_step`
+ * degrades to `stop` so a malformed result can never trigger an unrequested
+ * query continuation.
  */
-export function parseDataQueryIntentApprovalArtifact(
+export function parseDataQueryLabelsContent(
   value: unknown,
-): QueryIntentApprovalArtifact | null {
-  if (
-    !isRecord(value) ||
-    value.version !== 1 ||
-    value.kind !== "data_query_intent_approval" ||
-    value.service_name !== "data_query" ||
-    !isBoundedString(value.flow_id, 200) ||
-    !isRecord(value.approval)
-  ) {
-    return null;
+): { ok: true; next_step: QueryIntentNextStep } | null {
+  let payload: unknown = value;
+  if (typeof value === "string") {
+    payload = parseJsonRecordText(value);
   }
-
-  const approval = value.approval;
-  if (
-    approval.version !== 1 ||
-    approval.flow_id !== value.flow_id ||
-    (approval.status !== "awaiting_confirmation" &&
-      approval.status !== "approved" &&
-      approval.status !== "cancelled") ||
-    (approval.action !== null &&
-      approval.action !== "execute" &&
-      approval.action !== "sql_only" &&
-      approval.action !== "cancel") ||
-    (approval.source !== null && approval.source !== "human") ||
-    !isBoundedString(approval.request_id, 200) ||
-    !isBoundedString(approval.tool_call_id, 200)
-  ) {
-    return null;
-  }
-
+  if (!isRecord(payload) || payload.ok !== true) return null;
   return {
-    version: 1,
-    kind: "data_query_intent_approval",
-    service_name: "data_query",
-    flow_id: value.flow_id,
-    human_input: value.human_input,
-    approval: {
-      version: 1,
-      flow_id: approval.flow_id,
-      status: approval.status,
-      action: approval.action,
-      source: approval.source,
-      request_id: approval.request_id,
-      tool_call_id: approval.tool_call_id,
-    },
-    ...(isRecord(value.approval_result)
-      ? { approval_result: value.approval_result }
-      : {}),
+    ok: true,
+    next_step: parseNextStep(payload.next_step) ?? "stop",
   };
+}
+
+export function parseDataQueryLabelsEvent(
+  event: unknown,
+): QueryIntentArtifact | null {
+  if (!isRecord(event) || event.type !== "data_query_labels") return null;
+  return parseDataQueryLabelsArtifact(event.labels);
+}
+
+/** Give a live event the identity of its eventual persisted ToolMessage. */
+export function dataQueryLabelsEventMessage(event: unknown): Message | null {
+  const artifact = parseDataQueryLabelsEvent(event);
+  if (
+    !artifact ||
+    !isRecord(event) ||
+    !isBoundedString(event.tool_call_id, 200) ||
+    !isBoundedString(event.message_id, 250)
+  )
+    return null;
+  return {
+    id: event.message_id,
+    type: "tool",
+    name: "publish_intent_labels",
+    tool_call_id: event.tool_call_id,
+    content: "",
+    artifact,
+    status: "success",
+  } as Message;
+}
+
+/** Overlay live labels without writing synthetic messages into the SDK manager. */
+export function mergeDataQueryLabelsMessages(
+  messages: Message[],
+  liveLabels: Message[],
+): Message[] {
+  const existingIds = new Set(messages.map((message) => message.id));
+  const pending = new Map<string, Message>();
+  for (const message of liveLabels) {
+    if (message.id && !existingIds.has(message.id))
+      pending.set(message.id, message);
+  }
+  if (pending.size === 0) return messages;
+
+  const latestCallIndex = new Map<string, number>();
+  messages.forEach((message, index) => {
+    if (message.type !== "ai") return;
+    for (const call of message.tool_calls ?? []) {
+      if (
+        call.id &&
+        (call.name === "publish_intent_labels" ||
+          call.name === "publish_query_labels")
+      ) {
+        latestCallIndex.set(call.id, index);
+      }
+    }
+  });
+  const merged: Message[] = [];
+  messages.forEach((message, index) => {
+    merged.push(message);
+    for (const [id, labelMessage] of pending) {
+      if (
+        labelMessage.type === "tool" &&
+        latestCallIndex.get(labelMessage.tool_call_id) === index
+      ) {
+        merged.push(labelMessage);
+        pending.delete(id);
+      }
+    }
+  });
+  return [...merged, ...pending.values()];
 }
 
 export function extractDataQueryLabelsArtifact(
   message: Message,
 ): QueryIntentArtifact | null {
-  if (message.type !== "tool" || message.name !== "publish_query_labels")
+  if (
+    message.type !== "tool" ||
+    (message.name !== "publish_intent_labels" &&
+      message.name !== "publish_query_labels")
+  )
     return null;
   return parseDataQueryLabelsArtifact(readMessageArtifact(message));
 }
 
-export function extractDataQueryIntentApprovalArtifact(
-  message: Message,
-): QueryIntentApprovalArtifact | null {
-  if (message.type !== "tool" || message.name !== "ask_intent_approval")
-    return null;
-  return parseDataQueryIntentApprovalArtifact(readMessageArtifact(message));
-}
-
 export function isDataQueryLabelsToolMessage(message: Message): boolean {
   return extractDataQueryLabelsArtifact(message) !== null;
-}
-
-export function isDataQueryIntentApprovalToolMessage(
-  message: Message,
-): boolean {
-  return extractDataQueryIntentApprovalArtifact(message) !== null;
 }
 
 export function findLatestDataQueryIntentMessage(messages: Message[]) {
@@ -439,14 +583,123 @@ export function findLatestDataQueryIntentMessage(messages: Message[]) {
   );
 }
 
-export function findLatestDataQueryIntentApprovalMessage(messages: Message[]) {
-  return (
-    [...messages]
-      .reverse()
-      .find(
-        (message) => extractDataQueryIntentApprovalArtifact(message) !== null,
-      ) ?? null
+function formatIntentList(values: readonly string[]): string {
+  const normalized = values
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+  return normalized.length > 0 ? normalized.join("、") : "未指定";
+}
+
+function formatIntentText(value: string | null | undefined): string {
+  const normalized = value?.trim();
+  if (normalized) return normalized;
+  return "未指定";
+}
+
+function formatIntentTimeRange(
+  time: QueryIntentLabels["filters"]["time"],
+): string {
+  if (time.start_date && time.end_date) {
+    return `${time.start_date} 至 ${time.end_date}`;
+  }
+  if (time.start_date) return `自 ${time.start_date}`;
+  if (time.end_date) return `截至 ${time.end_date}`;
+  return "未指定";
+}
+
+function formatIntentLimit(limit: number | null): string {
+  return limit === null ? "未指定" : `前 ${limit} 条`;
+}
+
+/**
+ * Build the visible user message that asks DataAgent to republish its labels.
+ *
+ * Only changed fields are listed, each as `旧值 → 新值`, so the model sees a
+ * focused revision request instead of a full copy of the current labels.
+ */
+export function buildIntentRevisionRequest(
+  original: QueryIntentLabels,
+  revised: QueryIntentLabels,
+): string {
+  const changes: string[] = [];
+  const add = (label: string, before: string, after: string) => {
+    if (before !== after) {
+      changes.push(`- ${label}：${before} → ${after}`);
+    }
+  };
+
+  add(
+    "查询主题",
+    formatIntentText(original.query_title),
+    formatIntentText(revised.query_title),
   );
+  add(
+    "查询对象",
+    formatIntentList(original.query_objects),
+    formatIntentList(revised.query_objects),
+  );
+  add(
+    "查询类型",
+    formatIntentText(original.query_type),
+    formatIntentText(revised.query_type),
+  );
+  add(
+    "业务指标",
+    formatIntentList(original.business_metrics),
+    formatIntentList(revised.business_metrics),
+  );
+  add(
+    "分析维度",
+    formatIntentList(original.analysis_dimensions),
+    formatIntentList(revised.analysis_dimensions),
+  );
+  add(
+    "状态条件",
+    formatIntentList(original.filters.conditions),
+    formatIntentList(revised.filters.conditions),
+  );
+  add(
+    "时间范围",
+    formatIntentTimeRange(original.filters.time),
+    formatIntentTimeRange(revised.filters.time),
+  );
+  add(
+    "时间口径",
+    formatIntentText(original.filters.time.time_basis),
+    formatIntentText(revised.filters.time.time_basis),
+  );
+  add(
+    "时间粒度",
+    formatIntentText(original.filters.time.granularity),
+    formatIntentText(revised.filters.time.granularity),
+  );
+  add(
+    "排序",
+    formatIntentList(original.filters.sort_by),
+    formatIntentList(revised.filters.sort_by),
+  );
+  add(
+    "数量限制",
+    formatIntentLimit(original.filters.limit),
+    formatIntentLimit(revised.filters.limit),
+  );
+  add(
+    "字段分布",
+    formatIntentList(original.presentation.fields),
+    formatIntentList(revised.presentation.fields),
+  );
+  add(
+    "结果展示",
+    formatIntentList(original.presentation.result_formats),
+    formatIntentList(revised.presentation.result_formats),
+  );
+
+  return [
+    "[意图标签修改请求]",
+    ...changes,
+    "",
+    "请按修改请求重新发布完整意图标签；除非我明确要求继续查询，否则 next_step 使用 stop。",
+  ].join("\n");
 }
 
 export function parseDataQuerySqlResultArtifact(
