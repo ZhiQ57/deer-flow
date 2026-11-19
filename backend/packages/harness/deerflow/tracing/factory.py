@@ -31,7 +31,32 @@ def _create_langfuse_handler(config) -> Any:
         public_key=config.public_key,
         host=config.host,
     )
-    return LangfuseCallbackHandler(public_key=config.public_key)
+
+    handler = LangfuseCallbackHandler(public_key=config.public_key)
+
+    # ===== LOCAL PATCH: langfuse-reasoning-compat (start) =====
+    # Upstream DeerFlow does not lift AIMessage.additional_kwargs.reasoning_content
+    # into Langfuse's top-level `thinking` field, so the Formatted view hides the
+    # model's CoT. This block only decorates the stock handler above.
+    #
+    # Merge policy:
+    #   * Keep this block when merging upstream while the bug is unfixed.
+    #   * Remove this block + deerflow/tracing/langfuse_reasoning_compat.py +
+    #     tests/test_tracing_langfuse_reasoning_compat.py once upstream DeerFlow
+    #     or Langfuse renders reasoning_content natively.
+    #   * The block is import-guarded, so deleting the new module alone is safe.
+    #
+    # Tracking: https://github.com/langfuse/langfuse/issues/20099
+    # Disable at runtime without editing: DEERFLOW_LANGFUSE_REASONING_COMPAT=0
+    try:
+        from deerflow.tracing.langfuse_reasoning_compat import apply_reasoning_compat
+    except ImportError:  # pragma: no cover - only after the local patch is deleted
+        pass
+    else:
+        apply_reasoning_compat(handler)
+    # ===== LOCAL PATCH: langfuse-reasoning-compat (end) =====
+
+    return handler
 
 
 def build_tracing_callbacks() -> list[Any]:
