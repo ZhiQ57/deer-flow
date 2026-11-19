@@ -54,12 +54,26 @@ services:
       - /bin/sh
       - -ec
       - |
+        # Relative temp paths in the config resolve against nginx's /etc/nginx prefix.
+        mkdir -p \
+            /etc/nginx/temp/client_body_temp \
+            /etc/nginx/temp/proxy_temp \
+            /etc/nginx/temp/fastcgi_temp \
+            /etc/nginx/temp/uwsgi_temp \
+            /etc/nginx/temp/scgi_temp
         sed -e 's#logs/nginx-error.log#/dev/stderr#g' \
             -e 's#logs/nginx-access.log#/dev/stdout#g' \
             -e 's#logs/nginx.pid#/tmp/nginx.pid#g' \
             -e 's#127.0.0.1:8001#host.docker.internal:7001#g' \
             -e 's#127.0.0.1:3000#host.docker.internal:7000#g' \
             /etc/nginx/nginx.local.template > /tmp/nginx.conf
+        # nginx.local.conf 面向宿主机直接运行，只监听 loopback；Docker 端口映射
+        # 转发到容器 eth0，所以容器内必须监听全部地址才能被访问到。
+        sed -i -e 's#listen 127\.0\.0\.1:2026;#listen 2026;#' \
+               -e 's#listen \[::1\]:2026;#listen [::]:2026;#' \
+               /tmp/nginx.conf
+        # 内核无 IPv6 时绑定 [::] 会让 nginx 启动失败，去掉该监听行。
+        test -e /proc/net/if_inet6 || sed -i '/^[[:space:]]*listen[[:space:]]\+\[::\]:2026[[:space:]]/d' /tmp/nginx.conf
         nginx -t -c /tmp/nginx.conf
         exec nginx -c /tmp/nginx.conf -g 'daemon off;'
 

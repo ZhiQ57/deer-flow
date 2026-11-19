@@ -18,7 +18,7 @@ models:
 - name: Hy4-WorkBuddy-Free
   display_name: Hy4-WorkBuddy-Free
   use: data_agent.models.qwen_provider:QwenChatModel
-  model: workbuddy-ai/hy4free
+  model: workbuddy-ai/hy4flash-free
   api_base: http://127.0.0.1:3425/v1
   api_key: magpie
   timeout: 600.0

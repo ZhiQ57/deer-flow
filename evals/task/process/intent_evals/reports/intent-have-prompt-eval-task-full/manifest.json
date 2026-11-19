@@ -1,0 +1,62 @@
+{
+  "experiment": "intent-have-prompt-eval-task",
+  "run_label": "full",
+  "created_at": "2026-11-19T05:04:11.788033+00:00",
+  "dataset": {
+    "name": "intent_master",
+    "langfuse_name": "intent_evals/intent_master_v01",
+    "version": "2026-11-19T04:10:18+00:00",
+    "source_file": "D:\\A-PythonWork\\AOpenGithub\\deer-flow\\evals\\task\\process\\intent_evals\\datasets\\v01\\intent_master_v01.jsonl",
+    "source_sha256": "b03a232a59f25070ff66538e87a6aef90216199dc6f4b013929dceebc08c5d86",
+    "sample_count": 94
+  },
+  "harness": {
+    "name": "deerflow",
+    "run_type": "gateway",
+    "url": "http://localhost:2026",
+    "assistant_id": "data-agent",
+    "model_name": "Hy4-WorkBuddy-Free",
+    "thinking_enabled": true
+  },
+  "settings": {
+    "concurrency": 1,
+    "timeout_seconds": 300.0
+  },
+  "framework": {
+    "langfuse_sdk": "5.2.0"
+  },
+  "judge": {
+    "name": "llm-judge",
+    "model": "workbuddy-ai/hy4flash-free",
+    "thinking_enabled": true,
+    "prompt_sha256": "634095ba8320e19ed13411a25b573bb40117da22f89850655970b74a6df1df18"
+  },
+  "evaluators": [
+    "execution_status",
+    "publish_call",
+    "publish_process",
+    "arguments",
+    "clarification",
+    "rule_slot",
+    "judge_slot"
+  ],
+  "metrics": [
+    "execution_ok_rate",
+    "publish_call_accuracy",
+    "publish_process_ok_rate",
+    "arguments_schema_valid_rate",
+    "next_step_correct_rate",
+    "micro_rule_slot_f1",
+    "micro_slot_f1",
+    "rule_intent_exact_match_rate",
+    "intent_exact_match_rate",
+    "judge_slot_applicable_count",
+    "judge_error_count",
+    "clarification_count",
+    "unexpected_question_count",
+    "avg_total_tokens",
+    "p95_elapsed_seconds"
+  ],
+  "trace_coverage": "output_only",
+  "experiment_url": "http://127.0.0.1:6001/project/cmwivtj6z0001o04loaj29gmo/experiments/results?baseline=a6c0b3b657791c5c"
+}

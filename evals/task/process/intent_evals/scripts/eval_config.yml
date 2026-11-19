@@ -1,0 +1,235 @@
+# 基础设置
+settings:
+  # 并发数
+  concurrency: 1
+  # 超时
+  timeout_seconds: 300
+  # 评估结果报告输出路径
+  output: ../reports        # 输出根目录, 不是单个文件
+
+# 评估对象注册
+harness:
+  - name: deerflow
+    run_type: gateway           # gateway / cli / ...
+    url: http://127.0.0.1:2026
+    # 授权参数
+    auth:
+      type: account             # account / auth-token
+      user: ${INTENT_EVAL_GATEWAY_USER}
+      password: ${INTENT_EVAL_GATEWAY_PASSWORD}
+    # 启动参数
+    parameter:
+      - assistant_id: data-agent
+      - model_name: Hy4-WorkBuddy-Free
+      - thinking_enabled: true
+
+
+# 数据集注册
+datasets:
+  version: v01
+  path: ../datasets/v01
+  # 实验固定的 Langfuse 数据快照时间（master 导入完成后）
+  langfuse_version: "2026-11-19T04:10:18Z"
+  # 五个维度的数据集
+  options:
+    - name: intent_master
+      local: intent_master_v01.jsonl
+      langfuse_name: intent_evals/intent_master_v01
+    - name: fc_functional_correctness
+      local: FC_functional_correctness/intent_FC_result_correctness_v01.jsonl
+      langfuse_name: intent_evals/FC_functional_correctness/intent_FC_result_correctness_v01
+    - name: pq_process_quality
+      local: PQ_process_quality/intent_PQ_context_utilization_v01.jsonl
+      langfuse_name: intent_evals/PQ_process_quality/intent_PQ_context_utilization_v01
+    - name: rs_robustness_safety
+      local: RS_robustness_safety/intent_RS_consistency_v01.jsonl
+      langfuse_name: intent_evals/RS_robustness_safety/intent_RS_consistency_v01
+    - name: ea_experience_alignment
+      local: EA_experience_alignment/intent_EA_label_clarity_v01.jsonl
+      langfuse_name: intent_evals/EA_experience_alignment/intent_EA_label_clarity_v01
+
+# 评估器注册
+evaluators:
+  - name: execution_status
+    type: execution_status
+    enabled: true
+
+  - name: publish_call
+    type: publish_call
+    enabled: true
+
+  - name: publish_process
+    type: publish_process
+    enabled: true
+
+  - name: arguments
+    type: arguments
+    enabled: true
+
+  - name: clarification
+    type: clarification
+    enabled: true
+
+  - name: rule_slot
+    type: rule_slot
+    enabled: true
+
+  - name: judge_slot
+    type: judge_slot
+    enabled: true
+
+# 评估指标注册
+metrics:
+  - name: execution_ok_rate
+    description: Gateway 正常执行完成的样本比例
+    type: mean
+    score: execution_ok
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: publish_call_accuracy
+    description: 
+    type: mean
+    score: publish_call_correct
+    applicable: publish_call_applicable
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: publish_process_ok_rate
+    description:
+    type: mean
+    score: publish_process_ok
+    applicable: publish_process_applicable
+    dimension: PQ/process_quality
+    higher_is_better: true
+
+  - name: arguments_schema_valid_rate
+    description:
+    type: mean
+    score: arguments_schema_valid
+    applicable: arguments_schema_valid_applicable
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: next_step_correct_rate
+    description:
+    type: mean
+    score: next_step_correct
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: micro_rule_slot_f1
+    description: 
+    type: micro_f1
+    tp: rule_slot_tp
+    fp: rule_slot_fp
+    fn: rule_slot_fn
+    applicable: rule_slot_applicable
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: micro_slot_f1
+    description: 
+    type: micro_f1
+    tp: slot_tp
+    fp: slot_fp
+    fn: slot_fn
+    applicable: slot_applicable
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: rule_intent_exact_match_rate
+    description: 
+    type: mean
+    score: rule_intent_exact_match
+    applicable: rule_intent_exact_match_applicable
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: intent_exact_match_rate
+    description:
+    type: mean
+    score: intent_exact_match
+    applicable: intent_exact_match_applicable
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: judge_slot_applicable_count
+    description: 
+    type: sum
+    score: judge_slot_applicable
+    dimension: PQ/process_quality
+
+  - name: judge_error_count
+    description:
+    type: sum
+    score: judge_error
+    dimension: PQ/process_quality
+    higher_is_better: false
+
+  - name: clarification_count
+    description: 
+    type: sum
+    score: clarification_count
+    dimension: PQ/process_quality
+
+  - name: unexpected_question_count
+    description: 
+    type: sum
+    score: unexpected_question
+    dimension: PQ/process_quality
+    higher_is_better: false
+
+  - name: avg_total_tokens
+    description: 
+    type: mean
+    source: usage.total_tokens
+    dimension: EC/efficiency_cost
+    unit: tokens
+    higher_is_better: false
+
+  - name: p95_elapsed_seconds
+    description: 
+    type: p95
+    source: output.elapsed_seconds
+    dimension: EC/efficiency_cost
+    unit: seconds
+    higher_is_better: false
+
+
+# 语义裁判注册
+judge_configs:
+  enable: true
+  prompt: prompts/judge_prompt.md
+  models:
+    - name: llm-judge
+      desc: "使用混元4模型做裁判"
+      model: workbuddy-ai/hy4flash-free
+      thinking_enabled: true
+      base_url: http://127.0.0.1:3425/v1
+      api_key: ${INTENT_EVAL_JUDGE_API_KEY}
+
+
+# 实验方案定义
+experiments:
+  # 实验1
+  - name: intent-have-prompt-eval-task
+    enabled: true
+    dataset:
+      version: v01
+      options:
+        - intent_master
+    harnesses: deerflow
+    judge: llm-judge
+
+  # 实验2
+  - name: intent-no-prompt-eval-task
+    enabled: false          # 等“无提示词”部署可用后再开启
+    dataset:
+      version: v01
+      options:
+        - intent_master
+    harnesses: deerflow
+    judge: llm-judge
+    parameter:
+      - assistant_id: data-agent-no-prompt

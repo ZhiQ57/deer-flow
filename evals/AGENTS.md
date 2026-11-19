@@ -162,14 +162,14 @@ Harness 适配状态单独维护：DeerFlow、Codex、Claude Code 已按本机 C
 ```text
 Langfuse Dataset
   → Experiment Runner（dataset.run_experiment）
-  → Task Function：DatasetItem → Agent 输入
-  → Agent CLI / Agent 应用：正常执行，生成 Trace
-  → Task Function 返回实际 Output
+  → Task Function：DatasetItem → 生产应用公开请求
+  → 生产 Gateway HTTP/SSE：在服务自己的进程和运行时中执行 Agent
+  → Task Function 读取 Run 状态 / 线程 checkpoint，返回实际输出与证据
   → Item Evaluators / Run Evaluators
   → Scores + Dataset Run（Langfuse Experiments 页面）
 ```
 
-官方模型：SDK Experiment Runner 可以运行现有应用，应用仍在自己的执行环境中运行；Task Function 只负责把 Dataset Item 转换成应用输入，并返回应用输出。不要为了评测改造 Agent 的生产入口。
+官方模型：SDK Experiment Runner 可以运行现有应用，应用仍在自己的执行环境中运行；Task Function 只负责把 Dataset Item 转换成生产入口请求，调用公开路由并归一化输出。不要为了评测在评测进程内组装 Agent、提示词或工具，也不要把同进程 ASGI、替换模型传输或进程内工具替身的运行结果当成生产执行。
 
 **Trace 关联（关键）**：Experiment Runner 会为每个 Dataset Item 创建一个根 observation，并建立 Dataset Run Item 关联，至少包含：
 
@@ -177,62 +177,30 @@ Langfuse Dataset
 | --- | --- |
 | Dataset Item ID | 对应数据集中的哪条测试样本 |
 | Experiment Run ID | 对应哪一次实验运行 |
-| Trace ID | 对应 Agent 实际执行产生的 Trace |
+| Trace ID | 评测进程的 experiment item 根 observation |
 | Input / Expected Output / Output | 该样本的输入、Gold 和实际输出 |
 
-只有这条关联存在，Trace 才会出现在 Experiments 页面并对应到 Dataset 样本。Task Function 内同进程调用 Agent 时，Agent 的 span 会自动继承当前 experiment item 的上下文；**调用独立 Agent CLI 时不会自动继承**，必须显式传递 trace 上下文。
+Experiment Runner 的根 observation 属于评测进程，Gateway 中的应用 Trace 属于另一个进程，两者不会仅因同一次 HTTP 请求自动成为父子关系。除非存在经过回读验证的原生 trace 上下文传播，否则必须在报告中如实标注 trace coverage：
 
-推荐实现（Experiment Runner 作为调度器，Task Function 内调用 Agent CLI）。下例中的 `run_agent_cli` 是项目适配器占位，不是 Langfuse 内置函数：
+- **native**：Agent 的 LLM/工具 observation 确实关联到该 experiment item。
+- **bridged**：只桥接了可验证的事件；缺失的原生细节要写明，不能冒充父子关系。
+- **output_only**：只有输出和 Gateway 的 thread/run/checkpoint 证据，过程指标不可用。
+
+推荐实现（Experiment Runner 作为调度器，Task Function 调用生产 Gateway）。下例中的 `run_gateway_item` 是项目适配器占位，负责 HTTP/SSE 请求和状态归一化：
 
 ```python
-from langfuse import get_client
-
-langfuse = get_client()
-
-
 def task(*, item, **kwargs):
-    """把 DatasetItem 转成 Agent CLI 输入，并返回实际输出。"""
-    # Experiment Runner 已为当前 item 建立根 observation
-    trace_id = langfuse.get_current_trace_id()
-    parent_observation_id = langfuse.get_current_observation_id()
-
-    # 通过环境变量把实验上下文传给独立进程；不要只写进日志
-    output = run_agent_cli(
-        input=item.input,
-        env={
-            "LANGFUSE_TRACE_ID": trace_id,
-            "LANGFUSE_PARENT_OBSERVATION_ID": parent_observation_id,
-        },
-    )
-    return output
-```
-
-Agent CLI 侧在自己的根 observation 上接入同一 Trace：
-
-```python
-import os
-
-from langfuse import get_client
-
-langfuse = get_client()
-
-with langfuse.start_as_current_observation(
-    name="agent-run",
-    trace_context={
-        "trace_id": os.environ["LANGFUSE_TRACE_ID"],
-        "parent_span_id": os.environ["LANGFUSE_PARENT_OBSERVATION_ID"],
-    },
-):
-    ...  # Agent 正常执行，LLM/工具调用成为该 Trace 的子 span
+    """把 DatasetItem 转成生产 Gateway 请求，返回实际输出和可核验证据。"""
+    return run_gateway_item(item.input)
 ```
 
 约束：
 
-- `LANGFUSE_TRACE_ID` / `LANGFUSE_PARENT_OBSERVATION_ID` 是本项目约定的传递变量，不是 SDK 内置环境变量；CLI 必须显式读取并传给 `trace_context`。
-- CLI 无法接受 trace 上下文时，优先改为同进程调用，或在报告中明确标注“只有输出、没有 Agent Trace”；不要只在报告里写一个 `trace_id` 就宣称已关联。
-- `trace_id` 必须是 32 位小写十六进制；`parent_span_id` 必须是 16 位小写十六进制，否则 SDK 会忽略并产生新 Trace。
-- 每次 item 执行都要重新读取当前上下文，不能在进程启动时缓存；并发实验下缓存会串 Trace。
-- 实验结束后 `langfuse.flush()`，确认 Trace、Scores 和 Dataset Run Item 都已上报。
+- 入口必须是生产服务的公开路由；评测进程不导入 DeerFlow Agent，不在本地重建 Prompt 或工具 Schema。
+- Gateway 的 thread ID、run ID、checkpoint 和 ToolMessage artifact 是可核验的执行证据，写入 task output 供 Langfuse 和报告追溯。
+- 跨进程 trace 上下文不会自动继承。不要只写一个自造的 `trace_id` 就宣称已关联；无法传播时标注 `output_only` 或 `bridged`，并保留应用侧独立 Trace 的附件定位方式。
+- 每个 item 使用隔离线程和明确的消息水位；并发实验不能读取或复用其他样本的 checkpoint。
+- 实验结束后 `langfuse.flush()`，并回读 Experiment item、根 observation 和 Scores，确认记录实际被平台接收。
 
 ### 3.5 在线评测流程
 
