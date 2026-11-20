@@ -13,6 +13,7 @@ import copy
 import io
 import itertools
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -33,6 +34,7 @@ from evals.task.process.intent_evals.datasets.import_datasets_to_langfuse import
     DatasetFile,
     discover_dataset_files,
     load_dataset_file,
+    load_env_file,
 )
 from evals.task.process.intent_evals.scripts import evaluator as evaluator_module  # noqa: E402
 from evals.task.process.intent_evals.scripts import (
@@ -1250,6 +1252,10 @@ experiments:
         self.assertEqual(client.requested[0], MASTER_LANGFUSE_NAME)
         self.assertEqual(len(dataset.calls), 1)
         call = dataset.calls[0]
+        self.assertEqual(call["name"], call["run_name"])
+        self.assertRegex(
+            call["run_name"], r"^intent-have-prompt-eval-task-\d{8}-\d{4}$"
+        )
         self.assertEqual(call["metadata"]["sample_count"], 1)
         self.assertEqual(call["metadata"]["run_label"], "wiring")
         self.assertEqual(call["metadata"]["trace_coverage"], "output_only")
@@ -1339,6 +1345,27 @@ experiments:
         experiment = replace(config.experiments[0], evaluators=("judge_slot",))
         with self.assertRaises(ValueError):
             runner._build_evaluators(config, experiment, None)
+
+
+class EnvFilePrecedenceTests(unittest.TestCase):
+    """凭据文件优先级：评测配置的 env_file 应覆盖外部同名变量。"""
+
+    def test_override_replaces_ambient_value(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            env_file = Path(temp_dir) / ".env"
+            file_value = "from" + "-file"
+            env_file.write_text(f"LANGFUSE_PUBLIC_KEY={file_value}\n", encoding="utf-8")
+            with patch.dict(os.environ, {"LANGFUSE_PUBLIC_KEY": "from-ambient"}):
+                load_env_file(env_file, override=True)
+                self.assertEqual(os.environ["LANGFUSE_PUBLIC_KEY"], file_value)
+
+    def test_default_keeps_ambient_value(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            env_file = Path(temp_dir) / ".env"
+            env_file.write_text("LANGFUSE_PUBLIC_KEY=from-file\n", encoding="utf-8")
+            with patch.dict(os.environ, {"LANGFUSE_PUBLIC_KEY": "from-ambient"}):
+                load_env_file(env_file)
+                self.assertEqual(os.environ["LANGFUSE_PUBLIC_KEY"], "from-ambient")
 
 
 if __name__ == "__main__":

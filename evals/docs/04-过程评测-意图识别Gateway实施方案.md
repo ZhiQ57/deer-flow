@@ -297,10 +297,14 @@ python evals/task/process/intent_evals/scripts/run_intent_evals.py
 
 # 冒烟或只跑指定实验
 python evals/task/process/intent_evals/scripts/run_intent_evals.py --limit 1 --run-label smoke
-python evals/task/process/intent_evals/scripts/run_intent_evals.py --experiment intent-have-prompt-eval-task --no-judge
+python evals/task/process/intent_evals/scripts/run_intent_evals.py --experiment data-agent-intent-have-prompt-eval-task --no-judge
 ```
 
 `--gateway-url` 可覆盖 harness 地址；`--experiment`、`--harness`、`--dataset`、`--item-id` 用于缩小实验范围。`--dataset-version` 仍可覆盖配置中的快照时间。
+
+Langfuse 页面展示的 Experiments 名称由实验配置的 `name`、运行日期（UTC，`YYYYMMDD`）和 4 位随机数（1000–9999）组成；本轮实际名称为 `data-agent-intent-have-prompt-eval-task-20261119-7274`。SDK 的 `name` 与 `run_name` 使用同一值，避免在名称后追加时间戳；报告目录仍按实验名 + `--run-label` 命名。
+
+配置中的 `settings.env_file` 以覆盖模式加载：文件内的同名变量优先于进程环境，避免外部 `LANGFUSE_*` 把实验提交到另一个项目。
 
 > nginx 会把 `GET`/`HEAD` 的 `127.0.0.1` 请求 301 到 `localhost`；`GatewayClient` 在建立会话前把回环 IP 规范为 `localhost`，避免登录 Cookie 落在两个域而导致后续状态读取 401。
 
@@ -310,11 +314,10 @@ python evals/task/process/intent_evals/scripts/run_intent_evals.py --experiment 
 
 - 数据集：`intent_evals/intent_master_v01`，Langfuse 快照 `2026-11-19T04:10:18Z`，本地 `intent_master_v01.jsonl` 94 条。
 - 入口：Gateway `http://localhost:2026`，`assistant_id=data-agent`，模型 `Hy4-WorkBuddy-Free`，thinking 开启，账号认证；Judge `workbuddy-ai/hy4flash-free` 开启。
-- Smoke：1 条，`scored=1/1`；[Langfuse 实验](http://127.0.0.1:6001/project/cmwivtj6z0001o04loaj29gmo/experiments/results?baseline=4abf6ee979550feb)。
-- 配置直连验证：1 条，不传 `--gateway-url`，验证最终代码把配置中的 `127.0.0.1` 规范到 `localhost` 并完成账号登录；`scored=1/1`，[Langfuse 实验](http://127.0.0.1:6001/project/cmwivtj6z0001o04loaj29gmo/experiments/results?baseline=9bff1f2d3d47f620)。
-- 全量：94 条，`scored=94`、`failed=0`、`missing=0`，Langfuse 记录 94 个 item（04:21:56–05:04:11 UTC）；[Langfuse 实验](http://127.0.0.1:6001/project/cmwivtj6z0001o04loaj29gmo/experiments/results?baseline=a6c0b3b657791c5c)。
-- 全量 Run Scores：`execution_ok_rate=1.0`，`publish_call_accuracy=0.7553`，`publish_process_ok_rate=0.7660`，`arguments_schema_valid_rate=0.7528`，`micro_rule_slot_f1=0.4758`，`micro_slot_f1=0.6903`，`intent_exact_match_rate=0.1236`，`rule_intent_exact_match_rate=0.0`，`judge_error_count=0`，`clarification_count=2`，`unexpected_question_count=2`，`avg_total_tokens=15393.7`，`p95_elapsed_seconds=43.198`。
-- 报告：`reports/intent-have-prompt-eval-task-full/` 下的 `report.md`、`metrics.json`、`manifest.json`、`cases.jsonl`；不包含查询文本、Gold 和原始轨迹。
+- 全量重跑：94 条，Langfuse Experiments 名称 `data-agent-intent-have-prompt-eval-task-20261119-7274`，写入 DataAgent 项目，记录 94 个 item（11:06:27–12:01:25 UTC，约 55 分钟）；`scored=94`、`failed=0`、`missing=0`；[Langfuse 实验](http://127.0.0.1:6001/project/cmwabxzl60007o04meoo5uj70/experiments/results?baseline=dcaef5b6e48d2947)。
+- 全量 Run Scores：`execution_ok_rate=1.0`，`publish_call_accuracy=0.9362`，`publish_process_ok_rate=0.7021`，`arguments_schema_valid_rate=0.9551`，`next_step_correct_rate=0.9551`，`micro_rule_slot_f1=0.5504`，`micro_slot_f1=0.8062`，`intent_exact_match_rate=0.1685`，`rule_intent_exact_match_rate=0.0`，`judge_error_count=0`，`clarification_count=8`，`unexpected_question_count=1`，`avg_total_tokens=14633.7`，`p95_elapsed_seconds=49.142`。
+- 报告：`reports/data-agent-intent-have-prompt-eval-task-full/` 下的 `report.md`、`metrics.json`、`manifest.json`、`cases.jsonl`；不包含查询文本、Gold 和原始轨迹。
+- 此前实验数据已删除；误写到 Claude Code Trace 项目的 `data-agent-intent-have-prompt-eval-task-20261119-7262` 按用户要求暂时保留，当前有效实验为上述 DataAgent 条目。
 
 Trace 覆盖仍为 `output_only`：task output 中的 `trace_id` 是 Langfuse experiment item 的根 observation，Gateway 侧 LLM/工具 Trace 属于另一个进程，本记录不声称二者存在父子关联。
 

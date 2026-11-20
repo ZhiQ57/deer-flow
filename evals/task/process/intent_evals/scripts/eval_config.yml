@@ -210,10 +210,22 @@ judge_configs:
       api_key: ${INTENT_EVAL_JUDGE_API_KEY}
 
 
+report_config:
+  enable: true
+  prompt: prompts/eval_report_prompt.md
+  models:
+    - name: eval_report_llm
+      desc: "使用DeepSeek-v4-flash模型输出结果报告"
+      model: opencode-go/deepseek-v4.1-flash
+      thinking_enabled: true
+      base_url: http://127.0.0.1:3425/v1
+      api_key: ${INTENT_EVAL_JUDGE_API_KEY}
+
+
 # 实验方案定义
 experiments:
   # 实验1
-  - name: intent-have-prompt-eval-task
+  - name: data-agent-intent-have-prompt-eval-task
     enabled: true
     dataset:
       version: v01

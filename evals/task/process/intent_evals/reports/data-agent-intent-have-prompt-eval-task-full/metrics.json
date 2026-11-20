@@ -1,0 +1,145 @@
+{
+  "counts": {
+    "sample_count": 94,
+    "scored_count": 94,
+    "failed_count": 0,
+    "missing_count": 0
+  },
+  "run_evaluations": [
+    {
+      "name": "run_scored_items",
+      "value": 94.0,
+      "comment": null
+    },
+    {
+      "name": "run_judge_configured",
+      "value": 1.0,
+      "comment": null
+    },
+    {
+      "name": "run_expected_items",
+      "value": 94.0,
+      "comment": null
+    },
+    {
+      "name": "run_missing_items",
+      "value": 0.0,
+      "comment": "task 异常或未返回结果的样本数；为 0 才表示全部进入评分"
+    },
+    {
+      "name": "execution_ok_rate",
+      "value": 1.0,
+      "comment": "sum=94, applicable=94"
+    },
+    {
+      "name": "publish_call_accuracy_applicable",
+      "value": 1.0,
+      "comment": "applicable=94"
+    },
+    {
+      "name": "publish_call_accuracy",
+      "value": 0.9361702127659575,
+      "comment": "sum=88, applicable=94"
+    },
+    {
+      "name": "publish_process_ok_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=94"
+    },
+    {
+      "name": "publish_process_ok_rate",
+      "value": 0.7021276595744681,
+      "comment": "sum=66, applicable=94"
+    },
+    {
+      "name": "arguments_schema_valid_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=89"
+    },
+    {
+      "name": "arguments_schema_valid_rate",
+      "value": 0.9550561797752809,
+      "comment": "sum=85, applicable=89"
+    },
+    {
+      "name": "next_step_correct_rate",
+      "value": 0.9550561797752809,
+      "comment": "sum=85, applicable=89"
+    },
+    {
+      "name": "micro_rule_slot_f1_applicable",
+      "value": 1.0,
+      "comment": "applicable=89"
+    },
+    {
+      "name": "micro_rule_slot_f1",
+      "value": 0.5503875968992248,
+      "comment": "TP=355, FP=265, FN=315"
+    },
+    {
+      "name": "micro_slot_f1_applicable",
+      "value": 1.0,
+      "comment": "applicable=89"
+    },
+    {
+      "name": "micro_slot_f1",
+      "value": 0.8062015503875969,
+      "comment": "TP=520, FP=100, FN=150"
+    },
+    {
+      "name": "rule_intent_exact_match_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=89"
+    },
+    {
+      "name": "rule_intent_exact_match_rate",
+      "value": 0.0,
+      "comment": "sum=0, applicable=89"
+    },
+    {
+      "name": "intent_exact_match_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=89"
+    },
+    {
+      "name": "intent_exact_match_rate",
+      "value": 0.16853932584269662,
+      "comment": "sum=15, applicable=89"
+    },
+    {
+      "name": "judge_slot_applicable_count",
+      "value": 89.0,
+      "comment": "count=89, sum=89"
+    },
+    {
+      "name": "judge_error_count",
+      "value": 0.0,
+      "comment": "count=89, sum=0"
+    },
+    {
+      "name": "clarification_count",
+      "value": 8.0,
+      "comment": "count=94, sum=8"
+    },
+    {
+      "name": "unexpected_question_count",
+      "value": 1.0,
+      "comment": "count=94, sum=1"
+    },
+    {
+      "name": "avg_total_tokens",
+      "value": 14633.659574468085,
+      "comment": "sum=1.37556e+06, applicable=94"
+    },
+    {
+      "name": "p95_elapsed_seconds_applicable",
+      "value": 1.0,
+      "comment": "count=94"
+    },
+    {
+      "name": "p95_elapsed_seconds",
+      "value": 49.142,
+      "comment": "p95, count=94"
+    }
+  ]
+}

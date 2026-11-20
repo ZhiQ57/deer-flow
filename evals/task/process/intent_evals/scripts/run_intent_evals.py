@@ -1051,8 +1051,13 @@ def _run_cell(
         thinking_enabled=cell.harness.thinking_enabled,
         model_name=cell.harness.model_name,
     )
-    experiment_name = cell.experiment.name
-    run_name = f"{cell.experiment.name}-{cell.dataset.name}-{cell.harness.name}-{run_label}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}"
+    # Langfuse 页面展示的 Experiments 名称：实验名 + 日期 + 4 位随机值。
+    # name 与 run_name 必须相同，否则 SDK 会在 run_name 后追加时间戳等额外后缀。
+    experiment_name = (
+        f"{cell.experiment.name}-"
+        f"{datetime.now(UTC).strftime('%Y%m%d')}-"
+        f"{secrets.randbelow(9000) + 1000}"
+    )
     print(
         f"[RUN PLAN] experiment={experiment_name} dataset={cell.dataset.langfuse_name} version={cell.dataset_version.isoformat()} sample_count={len(selected)}"
     )
@@ -1070,7 +1075,7 @@ def _run_cell(
         run_dataset.items = selected
         result = run_dataset.run_experiment(
             name=experiment_name,
-            run_name=run_name,
+            run_name=experiment_name,
             description=(
                 f"DataAgent 意图识别生产路径评测；gateway={gateway_url}；assistant={cell.harness.assistant_id}；dataset_version={cell.dataset_version.isoformat()}；judge={'on' if cell.judge_model else 'off'}"
             ),

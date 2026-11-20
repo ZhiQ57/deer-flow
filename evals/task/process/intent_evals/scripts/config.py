@@ -647,7 +647,9 @@ def load_eval_config(path: Path) -> EvalConfig:
         raise ValueError("配置文件根节点必须是对象")
     base = path.resolve().parent
     settings = _load_settings(raw.get("settings"), base)
-    load_env_file(settings.env_file)
+    # 配置显式指定的凭据文件必须覆盖外部同名变量，否则外部 LANGFUSE_* 会把
+    # 实验写到另一个项目；凭据文件是本次评测的唯一凭据来源。
+    load_env_file(settings.env_file, override=True)
     harnesses = _load_harnesses(raw.get("harness"), base)
     datasets = _load_datasets(raw.get("datasets"), base)
     evaluators = _load_evaluators(raw.get("evaluators"), base)
