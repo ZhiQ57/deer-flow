@@ -4,11 +4,11 @@
   "locales": {
     "zh-CN": {
       "title": "DataAgent 业务组件",
-      "description": "提供查询标签、意图审批、实体抽取及对应的业务配置和状态组件。",
+      "description": "提供 DataAgent 四层业务提示词、七类意图标签工具和只读查询装配。",
       "usage": [
         {
           "title": "显式装配",
-          "description": "由宿主在选中并授权 DataAgent 后调用组件构造器；安装扩展不会切换现有对话的执行路径。"
+          "description": "仅当请求的 agent_name 为 data-agent 且能力配置解析成功时，Gateway 才追加 DataAgent 中间件；默认、bootstrap 和子代理路径保持官方装配。"
         }
       ]
     }

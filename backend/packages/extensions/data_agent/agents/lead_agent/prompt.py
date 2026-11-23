@@ -1,4 +1,4 @@
-"""Build DataAgent's business prompt from ordered package resources."""
+"""按固定顺序从安装包资源构建 DataAgent 业务提示词。"""
 
 from functools import lru_cache
 from importlib.resources import files
@@ -8,10 +8,10 @@ PROMPT_LAYERS = ("soul.md", "intent_route.md", "clarification.md", "retrieval_gu
 
 @lru_cache(maxsize=1)
 def build_data_agent_prompt() -> str:
-    """Read every business layer from the installed package, independent of cwd.
+    """读取四层业务提示词，路径不依赖当前工作目录。
 
-    Prompt edits take effect after restarting the Gateway. Missing or empty
-    layers fail the DataAgent build so it cannot silently use a partial policy.
+    提示词修改在 Gateway 重启后生效。缺失或空层会使 DataAgent 装配失败，
+    避免静默使用不完整的业务规则。
     """
     root = files("data_agent.prompts")
     sections: list[str] = []

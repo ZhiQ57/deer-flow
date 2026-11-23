@@ -5,14 +5,15 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
-from data_agent.middlewares import query_labels_middleware as labels_module
-from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
-from data_agent.tools.query_labels_tool import QueryIntentLabels, publish_query_labels_tool
 from langchain.agents import create_agent
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field, ValidationError
+
+from data_agent.agents.middlewares import query_labels_middleware as labels_module
+from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
+from data_agent.tools.query_labels_tool import QueryIntentLabels, publish_query_labels_tool
 
 
 @pytest.fixture
@@ -88,7 +89,7 @@ def test_dates_and_seven_categories_survive_in_wait_for_user_artifact_and_custom
     assert message.artifact["next_step"] == "wait_for_user"
     assert json.loads(message.content) == {"ok": True, "next_step": "wait_for_user", "message": "意图标签已展示，本轮结束，等待用户下一条输入。"}
     assert message.id == "query-labels:labels-call-1"
-    assert events == [{"type": "data_query_labels", "tool_call_id": "labels-call-1", "message_id": message.id, "labels": message.artifact}]
+    assert events == [{"type": "data-agent_labels", "tool_call_id": "labels-call-1", "message_id": message.id, "labels": message.artifact}]
 
 
 @pytest.mark.parametrize("summary", ["", "   ", None])
@@ -172,7 +173,7 @@ def test_runtime_aliases_emit_only_canonical_results_and_events(monkeypatch, rep
         "message": "意图标签已展示，本轮结束，等待用户下一条输入。" if canonical == "wait_for_user" else "意图标签已展示，请继续执行当前任务的下一步。",
     }
     assert "message" not in message.artifact
-    assert events == [{"type": "data_query_labels", "tool_call_id": "labels-call-1", "message_id": message.id, "labels": message.artifact}]
+    assert events == [{"type": "data-agent_labels", "tool_call_id": "labels-call-1", "message_id": message.id, "labels": message.artifact}]
 
 
 @pytest.mark.parametrize(

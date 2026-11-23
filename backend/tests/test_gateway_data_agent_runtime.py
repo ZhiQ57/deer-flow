@@ -50,7 +50,7 @@ _LABELS = {
     "presentation": {"fields": ["移植周期数", "Gn平均天数"], "result_formats": ["数据表格"]},
 }
 _ABILITY = {
-    "type": "data_query",
+    "type": "data-agent",
     "version": 1,
     "data_source_id": "isolated-runtime-source",
     "confirmation_mode": "auto",
@@ -301,7 +301,7 @@ def _tool_names(payload):
 
 
 def _label_events(events):
-    return [event["data"] for event in events if event["event"] == "custom" and event["data"].get("type") == "data_query_labels"]
+    return [event["data"] for event in events if event["event"] == "custom" and event["data"].get("type") == "data-agent_labels"]
 
 
 def _label_results(payload):

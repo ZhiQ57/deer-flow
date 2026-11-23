@@ -891,7 +891,7 @@ class TestAgentsAPI:
         soul_agent = next(a for a in agents if a["name"] == "soul-agent")
         assert soul_agent["soul"] == "My soul content"
 
-    def test_list_agents_returns_only_sanitized_data_query_ability(self, agent_client):
+    def test_list_agents_returns_only_sanitized_data_agent_ability(self, agent_client):
         """Agents API 可识别 DataAgent，但不得返回 DSN 引用、Schema 列表或连接参数。"""
         _write_agent(
             agent_client._tmp_path,  # type: ignore[attr-defined]
@@ -899,7 +899,7 @@ class TestAgentsAPI:
             {
                 "name": "data-agent",
                 "service_ability": {
-                    "type": "data_query",
+                    "type": "data-agent",
                     "version": 1,
                     "enable_sql_rag": True,
                     "data_source_id": "text2sql-mysql-local",
@@ -923,7 +923,7 @@ class TestAgentsAPI:
         assert response.status_code == 200
         data_agent = next(item for item in response.json()["agents"] if item["name"] == "data-agent")
         assert data_agent["service_ability"] == {
-            "type": "data_query",
+            "type": "data-agent",
             "version": 1,
             "enabled": True,
             "enable_sql_rag": True,

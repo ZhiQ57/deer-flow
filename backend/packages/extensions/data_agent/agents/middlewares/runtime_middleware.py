@@ -1,18 +1,18 @@
-"""DataAgent's active middleware for the native configured-middleware seam."""
+"""DataAgent 在官方配置式中间件 seam 上的运行中间件。"""
 
 from __future__ import annotations
 
 import logging
 import re
 from hashlib import sha256
-from typing import Any
+from typing import Any, override
 
 from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import SystemMessage
 
-from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
-from data_agent.prompts import build_data_agent_prompt
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
+from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
+from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 from data_agent.tools.query_labels_tool import publish_query_labels_tool
 
 logger = logging.getLogger(__name__)
@@ -22,11 +22,10 @@ _SOUL_BLOCK = re.compile(r"^<soul>\r?\n.*?^</soul>[ \t]*(?:\r?\n|$)", re.MULTILI
 
 
 class DataAgentRuntimeMiddleware(QueryLabelsMiddleware):
-    """Declare the labels tool for host authorization and inject package prompts.
+    """声明标签工具并向官方系统提示词注入包内业务层。
 
-    This is loaded only for the selected DataAgent lead graph. Native host
-    middleware still owns tool authorization, model policy, clarification and
-    checkpoint state.
+    该中间件只加载到被选中的 DataAgent lead 图。工具授权、模型策略、
+    原生澄清和检查点状态仍由官方宿主中间件负责。
     """
 
     def __init__(self, service_ability: dict[str, Any]) -> None:
@@ -66,8 +65,10 @@ class DataAgentRuntimeMiddleware(QueryLabelsMiddleware):
         system_message = original.model_copy(update={"content": content}) if original is not None else SystemMessage(content=content)
         return request.override(system_message=system_message)
 
+    @override
     def wrap_model_call(self, request, handler):
         return handler(self._with_business_prompt(request))
 
+    @override
     async def awrap_model_call(self, request, handler):
         return await handler(self._with_business_prompt(request))

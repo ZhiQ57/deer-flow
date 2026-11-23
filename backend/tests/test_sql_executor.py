@@ -6,7 +6,6 @@ import json
 from typing import Any
 
 import pytest
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 
 from app.gateway.modules.sql_execution.binding import resolve_data_source_binding
 from app.gateway.modules.sql_execution.contracts import (
@@ -15,6 +14,7 @@ from app.gateway.modules.sql_execution.contracts import (
 )
 from app.gateway.modules.sql_execution.error_classifier import classify_execution_error
 from app.gateway.modules.sql_execution.service import SqlExecutionService
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
 
 def _config(*, max_execution_attempts: int = 3) -> DataAgentServiceAbilityConfig:
@@ -28,7 +28,7 @@ def _config(*, max_execution_attempts: int = 3) -> DataAgentServiceAbilityConfig
     """
     return DataAgentServiceAbilityConfig.model_validate(
         {
-            "type": "data_query",
+            "type": "data-agent",
             "version": 1,
             "enable_sql_rag": True,
             "data_source_id": "sales-pg",

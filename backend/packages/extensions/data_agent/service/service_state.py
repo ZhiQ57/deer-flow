@@ -6,8 +6,15 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from data_agent.service.const import _NEW_SNAPSHOT_SOURCES, _NEW_TURN_STAGES, _RESUMABLE_STAGES, _STAGE_RANK, _TERMINAL_STAGES, DATA_AGENT_VERSION
 from data_agent.service.contracts import ServiceState
-from data_agent.service.data_query.const import _NEW_SNAPSHOT_SOURCES, _NEW_TURN_STAGES, _RESUMABLE_STAGES, _STAGE_RANK, _TERMINAL_STAGES, DATA_QUERY_VERSION
+
+__all__ = [
+    "DataAgentServiceState",
+    "get_active_service_state",
+    "make_service_state",
+    "merge_data_agent_state",
+]
 
 
 class DataAgentServiceState(ServiceState, total=False):
@@ -25,28 +32,26 @@ class DataAgentServiceState(ServiceState, total=False):
     previous_snapshot_id: str
 
 
-def merge_data_query_state(
+def merge_data_agent_state(
     current: dict[str, Any] | None,
     incoming: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """
-    合并 DataAgent 状态。
+    """合并 DataAgent 状态。
 
-    返回：
-    - incoming：接受新状态；
-    - 降级状态：不支持的版本；
-    - None：拒绝本次更新。
+    Returns:
+        接受的新状态；版本不受支持时返回只读降级状态；合并器拒绝更新时返回
+        None。
     """
     state = dict(incoming)
 
     # 未知版本只保留身份字段，禁止恢复历史业务数据。
-    if state.get("version") != DATA_QUERY_VERSION:
+    if state.get("version") != DATA_AGENT_VERSION:
         fallback = {
-            "service_name": "data_query",
+            "service_name": "data-agent",
             "version": state.get("version", 0),
             "stage": "unsupported_version",
             "payload": {
-                "error_code": "DATA_QUERY_STATE_VERSION_UNSUPPORTED",
+                "error_code": "DATA_AGENT_STATE_VERSION_UNSUPPORTED",
                 "read_only": True,
             },
         }
@@ -59,7 +64,7 @@ def merge_data_query_state(
 
         return fallback
 
-    if current is None or current.get("version") != DATA_QUERY_VERSION:
+    if current is None or current.get("version") != DATA_AGENT_VERSION:
         return state
 
     current_turn = current.get("turn_id")
@@ -101,8 +106,8 @@ def merge_data_query_state(
     return state if current_stage in allowed_sources else None
 
 
-# ADD: 从当前状态读取 data_query 活动快照，所有业务 middleware 共用该入口。
-def get_active_service_state(state: Mapping[str, Any] | None, *, service_name: str = "data_query") -> Mapping[str, Any] | None:
+# 从当前状态读取 data-agent 活动快照，所有业务 middleware 共用该入口。
+def get_active_service_state(state: Mapping[str, Any] | None, *, service_name: str = "data-agent") -> Mapping[str, Any] | None:
     """读取指定业务服务的当前快照。
 
     Args:
@@ -122,7 +127,7 @@ def get_active_service_state(state: Mapping[str, Any] | None, *, service_name: s
     return None
 
 
-# ADD: 生成最小、可持久化的 DataAgent 服务状态更新。
+# 生成最小、可持久化的 DataAgent 服务状态更新。
 def make_service_state(
     *,
     turn_id: str,
@@ -134,7 +139,7 @@ def make_service_state(
 ) -> dict[str, Any]:
     """构造 service_states reducer 可接受的 v1 快照。"""
     body: dict[str, Any] = {
-        "service_name": "data_query",
+        "service_name": "data-agent",
         "version": 1,
         "turn_id": turn_id,
         "stage": stage,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -10,39 +9,60 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from data_agent.service.contracts import ServiceAbilityAdapter, ServiceState, StateMerger
-from data_agent.service.data_query.service_ability import DataAgentServiceAbility
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
-from data_agent.service.data_query.service_state import merge_data_query_state
+from data_agent.service.service_ability import DataAgentServiceAbility
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
+from data_agent.service.service_state import merge_data_agent_state
 
 if TYPE_CHECKING:
     from deerflow.config.agents_config import AgentConfig
 
-logger = logging.getLogger(__name__)
+__all__ = [
+    "merge_service_states",
+    "resolve_nested_service_ability_safely",
+    "resolve_service_ability_safely",
+]
 
 
-# 业务注册表抽象类
 @dataclass(frozen=True)
 class ServiceAbilitySpec:
+    """一个业务能力的配置类、适配器和状态合并器。
+
+    Attributes:
+        config_cls: 校验业务配置的 Pydantic 模型。
+        adapter_cls: 提供给宿主的业务能力适配器。
+        state_merger: 可选的业务状态合并函数。
+    """
+
     config_cls: type[BaseModel]
     adapter_cls: type[ServiceAbilityAdapter]
-    state_merger: StateMerger | None = None  # 可选的业务状态合并函数
+    state_merger: StateMerger | None = None
 
 
-# 业务注册表字典
-SERVICE_ABILITY_REGISTRY: dict[str, ServiceAbilitySpec] = {
+# 能力选择名与持久化状态名统一为 data-agent。
+_SERVICE_ABILITY_REGISTRY: dict[str, ServiceAbilitySpec] = {
     "data-agent": ServiceAbilitySpec(
-        config_cls=DataAgentServiceAbilityConfig,  # 配置类
-        adapter_cls=DataAgentServiceAbility,  # 适配器
-        state_merger=merge_data_query_state,  # 业务状态合并函数
+        config_cls=DataAgentServiceAbilityConfig,
+        adapter_cls=DataAgentServiceAbility,
+        state_merger=merge_data_agent_state,
     ),
 }
 
 
 def resolve_nested_service_ability_safely(agent_config: AgentConfig | None) -> ServiceAbilityAdapter | None:
-    """只从 AgentConfig.service_ability 嵌套块解析 service ability。
+    """只从 ``AgentConfig.service_ability`` 嵌套块解析 service ability。
 
-    这个方法专门给 custom agent 的 config.yaml 使用，不再把整份 AgentConfig
-    直接喂给业务配置模型，避免 name/model/tool_groups/skills 等外层字段混进来。
+    该方法专门给 custom agent 的 ``config.yaml`` 使用，不把整份 AgentConfig
+    直接喂给业务配置模型，避免 ``name``、``model``、``tool_groups`` 等外层字段
+    混入业务配置。
+
+    Args:
+        agent_config: 已加载的 Agent 配置；没有嵌套能力块时返回 None。
+
+    Returns:
+        已校验的业务能力适配器，或 None。
+
+    Raises:
+        ValueError: 能力名缺失、不受支持，或业务配置校验失败。
     """
     if agent_config is None:
         return None
@@ -56,15 +76,11 @@ def resolve_nested_service_ability_safely(agent_config: AgentConfig | None) -> S
     elif not isinstance(raw_service_ability, Mapping):
         raise ValueError("AgentConfig.service_ability 必须是字典或 Pydantic 模型")
 
-    service_name = str(raw_service_ability.get("service_name") or "").strip()
-    # DataAgent 配置公开使用 `type: data_query` 合同；这里仅将其映射
-    # 到内部注册名，不能因此把 SQL 执行重新接回 AgentLoop。
-    if not service_name and raw_service_ability.get("type") == "data_query":
-        service_name = "data-agent"
+    service_name = str(raw_service_ability.get("service_name") or raw_service_ability.get("type") or "").strip()
     if not service_name:
-        raise ValueError("AgentConfig.service_ability 缺少 service_name")
+        raise ValueError("AgentConfig.service_ability 缺少 service_name 或 type")
 
-    spec = SERVICE_ABILITY_REGISTRY.get(service_name)
+    spec = _SERVICE_ABILITY_REGISTRY.get(service_name)
     if spec is None:
         raise ValueError(f"不支持的 service_ability: {service_name}")
 
@@ -73,41 +89,33 @@ def resolve_nested_service_ability_safely(agent_config: AgentConfig | None) -> S
 
 
 def resolve_service_ability_safely(agent_config: AgentConfig | Mapping[str, Any] | None) -> ServiceAbilityAdapter | None:
-    """安全解析 custom-agent 的 service ability
+    """安全解析 custom-agent 的 service ability。
 
     Args:
-        app_config: `AgentConfig` 实例，包含 service_ability 配置。
+        agent_config: 包含 ``service_name`` 或 ``type`` 的能力配置；也接受
+            已加载的 AgentConfig。
 
     Returns:
-        已解析 service_ability 能力
-    """
+        已解析的业务能力适配器；没有能力块或名称不受支持时返回 None。
 
+    Raises:
+        ValueError: 业务配置存在但校验失败。
+    """
     if agent_config is None:
         return None
 
-    # 读取智能体名称
     if isinstance(agent_config, Mapping):
-        name = agent_config.get("service_name")  # 字典
-        # 兼容历史 AgentConfig.service_ability 直接使用 type=data_query 的
-        # 结构；这只恢复元数据解析，不恢复 SQL middleware 或 Gateway 执行链。
-        if not name and agent_config.get("type") == "data_query":
-            name = "data-agent"
+        name = agent_config.get("service_name") or agent_config.get("type")
     else:
-        name = getattr(agent_config, "service_name", None)  # 对象
-        # TODO 这里分为两种情况, 一种是 系统外层读取 config.yaml , 一种是 读取 service_bility 参数.
+        name = getattr(agent_config, "service_name", None)
+
+    spec = _SERVICE_ABILITY_REGISTRY.get(name)
+    if spec is None:
+        return None
+
     try:
-        # 根据注册表获取智能体的能力配置
-        service_ability = SERVICE_ABILITY_REGISTRY.get(name)
-        if service_ability is None or agent_config is None:
-            return None
-
-        # 解析能力配置
-        # 例如: config = DataQueryServiceAbilityConfig.model_validate(app_config.service_ability)
-        config = service_ability.config_cls.model_validate(agent_config)
-
-        # 实例化适配器
-        return service_ability.adapter_cls(config)
-
+        config = spec.config_cls.model_validate(agent_config)
+        return spec.adapter_cls(config)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{name} 的 service_ability 解析失败: {exc}") from exc
 
@@ -116,10 +124,18 @@ def merge_service_states(
     existing: list[ServiceState] | None,
     updates: list[ServiceState] | None,
 ) -> list[ServiceState]:
-    """
-    合并 service_states。
-    """
+    """合并 ``service_states``，并按业务名保持最近更新顺序。
 
+    Args:
+        existing: 当前线程中的业务状态列表。
+        updates: 本次更新写入的业务状态列表。
+
+    Returns:
+        合并后的业务状态列表；被业务合并器拒绝的更新会被丢弃。
+
+    Raises:
+        ValueError: 业务状态缺少 ``service_name``。
+    """
     active: dict[str, ServiceState] = {}
 
     for state in [*(existing or []), *(updates or [])]:
@@ -138,10 +154,8 @@ def merge_service_states(
         }
         incoming.pop("clear", None)
 
-        spec = SERVICE_ABILITY_REGISTRY.get(service_name)
-
+        spec = _SERVICE_ABILITY_REGISTRY.get(service_name)
         merger = spec.state_merger if spec is not None else None
-
         merged = merger(active.get(service_name), incoming) if merger is not None else incoming
 
         if merged is None:

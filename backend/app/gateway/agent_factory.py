@@ -5,13 +5,11 @@ from __future__ import annotations
 from langchain_core.runnables import RunnableConfig
 
 from app.gateway.service_ability import load_agent_service_ability
+from data_agent.agents.lead_agent.agent import build_data_agent_middleware_spec
 from deerflow.agents.lead_agent.agent import LeadAgentAssembly, assemble_lead_agent
 from deerflow.config.agents_config import load_agent_config, validate_agent_name
 from deerflow.config.app_config import AppConfig, get_app_config
-from deerflow.config.extensions_config import ConfiguredMiddlewareSpec
 from deerflow.runtime.user_context import resolve_config_user_id
-
-_DATA_AGENT_MIDDLEWARE = "data_agent.middlewares.runtime_middleware:DataAgentRuntimeMiddleware"
 
 
 def assemble_gateway_agent(config: RunnableConfig, *, app_config: AppConfig | None = None) -> LeadAgentAssembly:
@@ -39,11 +37,7 @@ def assemble_gateway_agent(config: RunnableConfig, *, app_config: AppConfig | No
     resolved_app_config = app_config or options.get("app_config")
     if not isinstance(resolved_app_config, AppConfig):
         resolved_app_config = get_app_config()
-    middleware = ConfiguredMiddlewareSpec(
-        class_path=_DATA_AGENT_MIDDLEWARE,
-        kwargs={"service_ability": ability.config.model_dump(mode="json")},
-        apply_to="lead",
-    )
+    middleware = build_data_agent_middleware_spec(ability.config.model_dump(mode="json"))
     extensions = resolved_app_config.extensions.model_copy(
         update={"middlewares": [*resolved_app_config.extensions.middlewares, middleware]},
     )

@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import ToolMessage
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "packages" / "extensions"
 if str(PACKAGE_ROOT) not in sys.path:
@@ -20,7 +20,7 @@ if str(PACKAGE_ROOT) not in sys.path:
 def _config(**overrides):
     """Build a valid DataAgent ability configuration for middleware tests."""
     payload = {
-        "type": "data_query",
+        "type": "data-agent",
         "version": 1,
         "enable_sql_rag": True,
         "data_source_id": "sales-pg",
@@ -37,7 +37,7 @@ def _config(**overrides):
         },
     }
     payload.update(overrides)
-    from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
+    from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
     return DataAgentServiceAbilityConfig.model_validate(payload)
 
@@ -83,7 +83,9 @@ def test_migrated_modules_import_without_legacy_or_host_app_dependencies() -> No
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     assert not alias.name.startswith(forbidden), f"{path} imports {alias.name}"
-    assert len(modules) >= 30
+    assert "data_agent.extension" in modules
+    assert "data_agent.agents.middlewares.runtime_middleware" in modules
+    assert "data_agent.service.registry" in modules
 
 
 def test_install_registers_a_service_and_no_global_tool_or_middleware_hooks() -> None:
@@ -114,7 +116,7 @@ def test_install_registers_a_service_and_no_global_tool_or_middleware_hooks() ->
     assert len(registry.services) == 1
     assert isinstance(registry.services[0], DataAgentComponents)
     ability = registry.services[0].build_ability(_config().model_dump(mode="python"))
-    assert ability.name == "data_query"
+    assert ability.name == "data-agent"
     assert len(registry.service_abilities) == 1
     assert isinstance(registry.service_abilities[0], DataAgentServiceAbilityContribution)
     assert registry.service_abilities[0].name == "data-agent"
@@ -153,7 +155,7 @@ def test_qwen_provider_marks_only_the_last_system_text_block() -> None:
 
 def test_query_labels_middleware_wait_for_user_publishes_the_artifact() -> None:
     """wait_for_user exposes the labels; real graph routing is tested separately."""
-    from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
+    from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
     middleware = QueryLabelsMiddleware()
     request = _tool_call(
@@ -180,7 +182,7 @@ def test_query_labels_middleware_wait_for_user_publishes_the_artifact() -> None:
 
 def test_query_labels_middleware_auto_continue_updates_without_stopping_the_turn() -> None:
     """auto_continue updates the message so the graph keeps running."""
-    from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
+    from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
     middleware = QueryLabelsMiddleware()
     request = _tool_call(
@@ -196,107 +198,6 @@ def test_query_labels_middleware_auto_continue_updates_without_stopping_the_turn
     assert json.loads(message.content) == {"ok": True, "next_step": "auto_continue", "message": "意图标签已展示，请继续执行当前任务的下一步。"}
 
 
-def test_integration_human_input_and_journal_keep_clarification_replies() -> None:
-    """Native clarification replies persist; the retired approval source does not."""
-    from data_agent.integration.human_input import read_human_input_response
-    from data_agent.integration.journal import should_persist_human_input_message
-
-    kwargs = {
-        "human_input_response": {
-            "version": 1,
-            "kind": "human_input_response",
-            "source": "ask_clarification",
-            "request_id": "req-1",
-            "response_kind": "text",
-            "value": "确认",
-        },
-        "hide_from_ui": True,
-    }
-
-    response = read_human_input_response(kwargs)
-    assert response["source"] == "ask_clarification"
-    assert "flow_id" not in response
-    assert should_persist_human_input_message(HumanMessage(content="确认", additional_kwargs=kwargs)) is True
-    assert should_persist_human_input_message(HumanMessage(content="普通消息")) is True
-    assert should_persist_human_input_message(HumanMessage(name="summary", content="摘要")) is False
-
-    retired_source = {**kwargs, "human_input_response": {**kwargs["human_input_response"], "source": "ask_intent_approval"}}
-    assert should_persist_human_input_message(HumanMessage(content="确认", additional_kwargs=retired_source)) is False
-
-
-def test_integration_reads_legacy_sql_error_only_without_native_metadata() -> None:
-    """Native subagent metadata stays authoritative over the legacy envelope."""
-    from data_agent.integration.delegation_ledger import read_delegation_result_metadata
-
-    legacy = ToolMessage(
-        content=json.dumps({"version": 1, "ok": False, "error_code": "SQL_TIMEOUT"}),
-        tool_call_id="call-1",
-        name="task",
-    )
-    assert read_delegation_result_metadata(legacy) == {"status": "failed", "error": "SQL_TIMEOUT"}
-
-    native = ToolMessage(
-        content=json.dumps({"version": 1, "ok": False, "error_code": "SQL_TIMEOUT"}),
-        tool_call_id="call-1",
-        name="task",
-        additional_kwargs={"subagent_status": "completed"},
-    )
-    assert read_delegation_result_metadata(native)["status"] == "completed"
-
-
-def test_integration_aggregates_cache_reads_without_inflating_totals() -> None:
-    """Cache reads are added to the per-model view only."""
-    from data_agent.integration.token_usage import aggregate_token_usage_rows
-
-    result = aggregate_token_usage_rows(
-        [
-            {
-                "total_tokens": 10,
-                "total_input_tokens": 6,
-                "total_output_tokens": 4,
-                "lead_agent_tokens": 10,
-                "subagent_tokens": 0,
-                "middleware_tokens": 0,
-                "token_usage_by_model": {"qwen": {"total_tokens": 10, "cache_read_tokens": 7}},
-            }
-        ]
-    )
-
-    assert result["total_tokens"] == 10
-    assert result["total_cache_read_tokens"] == 7
-    assert result["by_model"]["qwen"]["tokens"] == 10
-
-
-def test_integration_assembly_forces_enablement_for_a_nonempty_allowlist() -> None:
-    """An explicit allowlist enables delegation even when the request says false."""
-    from data_agent.integration.assembly import apply_client_service_context, client_service_cache_key
-    from data_agent.integration.subagents import effective_subagent_enabled
-    from data_agent.service.registry import resolve_nested_service_ability_safely
-
-    agent_config = SimpleNamespace(service_ability=_config().model_dump(mode="python"))
-    ability = resolve_nested_service_ability_safely(agent_config)
-    assert ability is not None
-
-    config = {}
-    runtime_options = {"subagent_enabled": False}
-    enabled = apply_client_service_context(
-        config,
-        runtime_options,
-        service_ability=ability,
-        allowed_subagents=["sql-subagent"],
-    )
-    assert enabled is True
-    assert runtime_options["subagent_enabled"] is True
-    assert config["metadata"]["allowed_subagents"] == ["sql-subagent"]
-    assert config["context"]["data_query_service_ability"]["type"] == "data_query"
-    assert config["context"]["data_query_sql_subagent_allowed"] is True
-    assert effective_subagent_enabled(False, []) is False
-
-    private_config, allowlist = client_service_cache_key(ability, ["sql-subagent"])
-    assert "DATA_AGENT_SQL_DSN" in private_config
-    assert allowlist == frozenset({"sql-subagent"})
-
-
 def test_gateway_reads_service_ability_through_extension(monkeypatch) -> None:
     """Gateway resolves raw config because upstream AgentConfig drops the field."""
     from app.gateway.service_ability import load_agent_service_ability
@@ -305,7 +206,7 @@ def test_gateway_reads_service_ability_through_extension(monkeypatch) -> None:
     ability = load_agent_service_ability({"name": "data-agent", "service_ability": raw})
 
     assert ability is not None
-    assert ability.name == "data_query"
+    assert ability.name == "data-agent"
     assert ability.config.sql_execution.dsn_env == "DATA_AGENT_SQL_DSN"
 
     monkeypatch.setattr(
@@ -315,16 +216,26 @@ def test_gateway_reads_service_ability_through_extension(monkeypatch) -> None:
     loaded = load_agent_service_ability(SimpleNamespace(name="data-agent"))
 
     assert loaded is not None
-    assert loaded.name == "data_query"
+    assert loaded.name == "data-agent"
 
 
-def test_business_tools_do_not_mutate_the_global_tool_list() -> None:
-    """Retired approval and extraction tools stay absent; labels are instance-scoped."""
-    from data_agent.integration.tools import builtin_business_tools
-    from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
-    from data_agent.service.data_query.service_ability import DataAgentServiceAbility
+def test_business_tools_remain_instance_scoped() -> None:
+    """Labels are added by the ability, not to the global builtin tool list."""
+    from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
+    from data_agent.service.service_ability import DataAgentServiceAbility
 
-    assert builtin_business_tools() == []
     ability = DataAgentServiceAbility(_config())
     assert [tool.name for tool in ability.build_tools()] == ["publish_intent_labels"]
     assert [type(middleware) for middleware in ability.build_middlewares()] == [QueryLabelsMiddleware]
+
+
+def test_gateway_middleware_spec_is_owned_by_the_extension() -> None:
+    """Gateway appends exactly one lead-scoped spec without assembling a graph."""
+    from data_agent.agents.lead_agent.agent import DATA_AGENT_MIDDLEWARE_CLASS_PATH, build_data_agent_middleware_spec
+
+    spec = build_data_agent_middleware_spec({"type": "data-agent"})
+
+    assert spec.class_path == DATA_AGENT_MIDDLEWARE_CLASS_PATH
+    assert spec.class_path == "data_agent.agents.middlewares.runtime_middleware:DataAgentRuntimeMiddleware"
+    assert spec.kwargs == {"service_ability": {"type": "data-agent"}}
+    assert spec.apply_to == "lead"

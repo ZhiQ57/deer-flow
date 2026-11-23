@@ -1,5 +1,7 @@
-"""用户意图标签的展示中间件.
-暂时供 DeerFlow DataAgent 使用，后续可默认设置 Lead-Agent .
+"""用户意图标签的展示中间件。
+
+只加载到 DataAgent lead 运行，拦截 ``publish_intent_labels`` 并发布结构化标签；
+默认 Lead Agent 和其他 Agent 不加载本中间件。
 
 结合工具的最终呈现意图标签的结果示例:
 {
@@ -104,23 +106,19 @@ _RESULT_FORMATS = frozenset(
 class QueryLabelsMiddleware(AgentMiddleware):
     """拦截标签声明工具并把结构化标签写入 runtime 状态。"""
 
-    def __init__(self) -> None:
-        """初始化查询标签 middleware。"""
-        super().__init__()
-
     @override
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], ToolMessage | Command],
     ) -> ToolMessage | Command:
-        """同步拦截标签工具调用
+        """同步拦截标签工具调用。
 
         Args:
             request: 工具调用请求
             handler: 原工具执行器
 
-        Return:
+        Returns:
             标签状态更新，或其他工具的原执行结果
         """
         if request.tool_call.get("name") != _PUBLISH_QUERY_LABELS_TOOL_NAME or getattr(request, "tool", None) is not publish_query_labels_tool:
@@ -133,13 +131,13 @@ class QueryLabelsMiddleware(AgentMiddleware):
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
-        """异步拦截标签工具调用
+        """异步拦截标签工具调用。
 
         Args:
             request: 工具调用请求
             handler: 原异步工具执行器
 
-        Return:
+        Returns:
             标签状态更新，或其他工具的原执行结果
         """
         if request.tool_call.get("name") != _PUBLISH_QUERY_LABELS_TOOL_NAME or getattr(request, "tool", None) is not publish_query_labels_tool:
@@ -148,12 +146,14 @@ class QueryLabelsMiddleware(AgentMiddleware):
 
     # 主入口
     def _handle_query_labels(self, request: ToolCallRequest) -> ToolMessage | Command:
-        """处理 `publish_intent_labels` 标签工具调用结果, 结构化装配.
-        注意: 模型使用`publish_intent_labels`工具的参数包含了 意图标签|意图摘要 等.
+        """处理 ``publish_intent_labels`` 标签工具调用并装配结构化结果。
+
+        模型的工具参数包含意图标签和意图摘要；本方法只校验与装配，不执行查询。
+
         Args:
             request: `publish_intent_labels`工具调用请求.
 
-        Return:
+        Returns:
             装配结构化标签的 ToolMessage
         """
         # 获取工具ID
@@ -212,7 +212,6 @@ class QueryLabelsMiddleware(AgentMiddleware):
             artifact=payload,
         )
 
-    # ADD: 提取标签
     def _extract_query_labels(self, tool_call: Mapping[str, Any]) -> dict[str, Any]:
         """提取并规范化新版七类报表意图标签。"""
 
@@ -523,7 +522,7 @@ class QueryLabelsMiddleware(AgentMiddleware):
             tool_call_id: 模型生成的工具调用 ID。
             payload: 标签快照或错误文本。
 
-        Return:
+        Returns:
             稳定消息 ID。
         """
         if tool_call_id:
@@ -540,7 +539,7 @@ class QueryLabelsMiddleware(AgentMiddleware):
             request: 工具调用请求。
             message: 给 lead-agent 的修复提示。
 
-        Return:
+        Returns:
             不更新标签状态的错误 ToolMessage。
         """
         tool_call_id = str(request.tool_call.get("id") or "")
@@ -559,13 +558,13 @@ class QueryLabelsMiddleware(AgentMiddleware):
         Args:
             payload: 当前完整标签快照。
 
-        Return:
+        Returns:
             None。
         """
         try:
             get_stream_writer()(
                 {
-                    "type": "data_query_labels",
+                    "type": "data-agent_labels",
                     "tool_call_id": tool_call_id,
                     "message_id": message_id,
                     "labels": payload,

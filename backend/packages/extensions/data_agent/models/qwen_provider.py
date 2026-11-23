@@ -1,14 +1,13 @@
 """DashScope Qwen 模型适配器，支持显式提示词缓存。"""
 
-# ADD: Qwen 显式提示词缓存需求新增
-
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from deerflow.models.patched_deepseek import PatchedChatDeepSeek
 from langchain_core.language_models import LanguageModelInput
 from pydantic import Field
+
+from deerflow.models.patched_deepseek import PatchedChatDeepSeek
 
 
 class QwenChatModel(PatchedChatDeepSeek):
@@ -65,12 +64,10 @@ class QwenChatModel(PatchedChatDeepSeek):
 
         缓存断点只放在最后一条系统消息的最后一个非空文本块上。这样缓存前缀
         覆盖稳定系统提示词，同时不会把后续用户消息和工具结果纳入缓存创建范围。
+        方法直接修改请求载荷中的系统消息，不返回值。
 
         Args:
             payload: 已由 OpenAI 兼容客户端序列化的请求载荷。
-
-        Returns:
-            无返回值；直接修改请求载荷中的系统消息。
         """
         messages = payload.get("messages")
         if not isinstance(messages, list):

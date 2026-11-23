@@ -268,18 +268,20 @@ DataAgent 可在包内管理记忆开关、模式、注入方式、读写策略�
 
 本项目采用 `backend/packages/extensions/<业务包>/` 作为开发源码目录，不将业务实现放入 `backend/packages/harness/deerflow/`。这是项目约定，不是官方自动扫描的目录。
 
-以下为 DataAgent 当前布局，源码迁移已完成，Gateway 的 SQL 执行与 Agent 元数据已直接引用本地扩展包；官方运行装配会为具备 DataAgent 能力的 lead 注入业务提示词、标签工具和中间件，Journal、Token 聚合和 SQL 快照校验复用 `integration/` 适配器：
+以下为 DataAgent 当前布局，源码迁移已完成，Gateway 的 SQL 执行与 Agent 元数据已直接引用本地扩展包；官方运行装配会为具备 DataAgent 能力的 lead 注入业务提示词、标签工具和中间件，其余行为使用官方实现：
 
 ```text
 backend/packages/extensions/data_agent/
-├── prompts/     # 业务提示词
-├── middlewares/ # 业务中间件
-├── service/     # 业务配置、注册表、状态与 SQL 快照协议
-├── integration/ # 原内嵌于官方模块的行为适配器
-├── tools/       # 业务工具定义
-├── models/      # 业务模型适配
-├── extension.py # 扩展注册入口
-└── MIGRATION.md # 源到目标清单及宿主接入边界
+├── AGENTS.md          # 本包开发边界与验证命令
+├── agents/
+│   ├── lead_agent/    # 四层提示词装配与 Gateway 中间件描述
+│   └── middlewares/   # 提示词注入与标签工具拦截
+├── prompts/           # 业务提示词
+├── service/           # 业务配置、注册表、service_states 与 SQL 快照协议
+├── tools/             # 业务工具定义
+├── models/            # 业务模型适配
+├── extension.py       # 扩展注册入口
+└── MIGRATION.md       # 源到目标清单及宿主接入边界
 ```
 
 每个业务包有独立的 Python 包名和构建配置，可以先在同一仓库维护，以后单独发布。目录中放置源码不等于已经安装，也不等于宿主已支持新的装配器契约。
@@ -319,12 +321,12 @@ make extension-upgrade SOURCE="<开发包绝对路径>"
 
 源码迁移已完成，详见 [data_agent/MIGRATION.md](data_agent/MIGRATION.md)：
 
-- harness 中 35 个本地差异已全部建立源到目标映射；17 个新增文件迁入本包，18 个修改文件的业务差异抽取为 `integration/` 显式适配器。
-- 本包 38 个模块已使用官方最新提交 `2dc68b242` 的干净快照验证可导入。
+- harness 中 35 个本地差异已全部核对；17 个新增文件迁入本包，18 个修改文件只保留标签路径需要的 `service_states` schema/reducer（`service/thread_state.py`），其余休眠适配器已删除。
+- 本包 22 个模块已使用官方最新提交 `2dc68b242` 的干净快照验证可导入。
 - `table_rag` 废弃依赖已删除；`sqlrag_retrieve` 外部 MCP 接口保留。
 - 官方扩展契约没有新增本地 `service_ability` 贡献点；Gateway 通过 `app/gateway/service_ability.py` 和 `app/gateway/agent_factory.py` 直接读取文件式定义，为具备能力的 `data-agent` lead 追加配置式中间件，再调用未修改的官方装配器。
 - 已用真实官方 `assemble_lead_agent` 装配和 LangGraph 图执行验证 `publish_intent_labels` 被扩展中间件拦截，`wait_for_user` 展示后结束回合并等待用户任意下一条输入，`auto_continue` 展示后自动执行下一步；这两个值只控制流程，不表示审批或权限选择。旧 `stop`/`auto` 调用保持运行兼容，新结果统一输出规范值。原生 `ask_clarification` 产生可恢复中断（`test_data_agent_extension.py`、`test_gateway_data_agent_runtime.py`）。
-- 提示词构造、七类标签、`next_step`、澄清提示词层、Journal、Token 聚合和 SQL 快照校验器已接入；系统 Agent 授权与记忆服务注入仍未实现。
+- 四层提示词、七类标签、`next_step`、原生澄清和 `service_states` 持久化已接入；Journal、Token 聚合、SQL 快照校验器等历史适配器不属于当前路径，已删除；系统 Agent 授权与记忆服务注入仍未实现。
 - harness 已整体替换为官方 `upstream/main` 原样代码，旧 DataAgent 业务实现及审批工具已从 harness 和扩展包删除。
 
 ### 迁移顺序
@@ -335,7 +337,7 @@ make extension-upgrade SOURCE="<开发包绝对路径>"
 | --- | --- | --- |
 | 1. 目录与授权 | 系统定义源、启停与 grant 管理、统一准入、线程绑定；以适配方式接入现有 DataAgent | 授权后可见、直接调用不可绕过、历史按真实用户隔离 |
 | 2. 装配与业务迁出 | 通用装配器契约、默认装配描述、子代理与记忆句柄；迁出 DataAgent 提示词、中间件、工具、SQL 和状态 | 业务包可安装，完整执行路径通过验证，默认会话回归通过 |
-| 3. 清理与发布 | 处理存量定义和检查点兼容，删除核心 `service_ability` 专用分支、重复配置加载、`data_query_*` 专用上下文及旧共享目录依赖 | 所有入口使用统一解析与策略，发布资源齐全，历史和权限测试通过 |
+| 3. 清理与发布 | 处理存量定义和检查点兼容，删除核心 `service_ability` 专用分支、重复配置加载及旧共享目录依赖 | 所有入口使用统一解析与策略，发布资源齐全，历史和权限测试通过 |
 
 阶段性兼容可以保留旧字段适配，但不得形成长期并存的两套授权或装配逻辑。旧入口只有在等价验证完成后才能删除；仅能构图或模拟中间件的测试不能替代 SQL、意图确认和审批的实际执行验证。
 

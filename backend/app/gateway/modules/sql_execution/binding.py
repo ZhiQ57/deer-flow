@@ -9,7 +9,7 @@ from hashlib import sha256
 from typing import Any
 from urllib.parse import urlsplit
 
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
 
 def _target_fingerprint(dsn: str) -> str:

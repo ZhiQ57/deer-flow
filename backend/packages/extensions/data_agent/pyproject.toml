@@ -1,7 +1,7 @@
 [project]
 name = "deerflow-data-agent"
 version = "0.1.0"
-description = "DataAgent business components and staged DeerFlow integration adapters"
+description = "DataAgent business prompts, intent labels and service ability"
 requires-python = ">=3.12"
 dependencies = [
     "deerflow-harness>=2.3.0.dev0,<2.4",
@@ -9,6 +9,7 @@ dependencies = [
 ]
 
 [project.entry-points."deerflow.extensions"]
+# 官方 harness 尚未实现 service_ability 注册合同；不要将本包加入 config.yaml 的 plugins。
 data-agent = "data_agent.extension:install"
 
 [project.optional-dependencies]
@@ -21,12 +22,12 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = [
     "data_agent",
-    "data_agent.integration",
-    "data_agent.middlewares",
+    "data_agent.agents",
+    "data_agent.agents.lead_agent",
+    "data_agent.agents.middlewares",
     "data_agent.models",
     "data_agent.prompts",
     "data_agent.service",
-    "data_agent.service.data_query",
     "data_agent.tools",
 ]
 
@@ -44,4 +45,4 @@ target-version = "py312"
 select = ["E", "F", "I", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["data_agent"]
+known-first-party = ["data_agent", "deerflow"]

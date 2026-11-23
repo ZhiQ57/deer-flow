@@ -9,7 +9,7 @@ from datetime import time as datetime_time
 from decimal import Decimal
 from typing import Any
 
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
 
 def _json_value(value: Any, *, max_chars: int) -> Any:

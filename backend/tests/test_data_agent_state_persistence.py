@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from data_agent.integration.state import DataAgentThreadState
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from data_agent.service.thread_state import DataAgentThreadState
 from deerflow.runtime.serialization import serialize_channel_values_for_api
 
 
 def _service_state() -> dict:
     """构造可持久化且不包含 Secret 的 DataAgent 状态。"""
     return {
-        "service_name": "data_query",
+        "service_name": "data-agent",
         "version": 1,
         "turn_id": "turn-checkpoint",
         "snapshot_id": "sha256:checkpoint-snapshot",
@@ -69,3 +69,19 @@ def test_service_states_survive_api_serialization_without_internal_filtering() -
     assert "__pregel_tasks" not in serialized
     assert serialized["service_states"] == [_service_state()]
     assert serialized["messages"][0]["id"] == "turn-checkpoint"
+
+
+def test_service_states_use_the_data_agent_merger_by_state_name() -> None:
+    """持久化状态名与注册表键统一为 data-agent，必须命中合并器。"""
+    from data_agent.service.registry import merge_service_states
+
+    current = [{"service_name": "data-agent", "version": 1, "turn_id": "turn-1", "stage": "labels_published", "snapshot_id": "snapshot-1"}]
+    incoming = [{"service_name": "data-agent", "version": 1, "turn_id": "turn-1", "stage": "approved", "snapshot_id": "snapshot-1"}]
+
+    merged = merge_service_states(current, incoming)
+
+    assert merged == incoming
+
+    rejected = [{"service_name": "data-agent", "version": 1, "turn_id": "turn-1", "stage": "labels_published", "snapshot_id": "snapshot-1"}]
+    terminal = [{"service_name": "data-agent", "version": 1, "turn_id": "turn-1", "stage": "succeeded", "snapshot_id": "snapshot-1"}]
+    assert merge_service_states(terminal, rejected) == terminal

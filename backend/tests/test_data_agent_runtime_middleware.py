@@ -5,18 +5,19 @@ from copy import copy
 from types import SimpleNamespace
 
 import pytest
-from data_agent.middlewares.runtime_middleware import DataAgentRuntimeMiddleware
-from data_agent.prompts import build_data_agent_prompt
-from data_agent.tools.query_labels_tool import publish_query_labels_tool
 from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+
+from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
+from data_agent.agents.middlewares.runtime_middleware import DataAgentRuntimeMiddleware
+from data_agent.tools.query_labels_tool import publish_query_labels_tool
 
 
 @pytest.fixture
 def middleware():
     return DataAgentRuntimeMiddleware(
         {
-            "type": "data_query",
+            "type": "data-agent",
             "version": 1,
             "data_source_id": "test-source",
             "sql_execution": {"dsn_env": "TEST_SQL_DSN"},

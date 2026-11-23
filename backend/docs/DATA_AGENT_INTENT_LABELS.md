@@ -88,7 +88,7 @@ Gateway 对最终选中的、具有 DataAgent 能力的 `data-agent` lead 运行
 }
 ```
 
-未知列表使用 `[]`，未知可选值使用 `null`。中间件验证参数，将规范化快照 `{intent, summary, labels, evidence, next_step}` 保存在 `ToolMessage.artifact` 中，并发出 `data_query_labels` 自定义事件。事件的 `tool_call_id` 和 `message_id` 与持久化消息关联；前端实时显示后，以同 ID 的持久化消息替换，避免重复卡片。刷新会话后从持久化 artifact 恢复。中间件只拦截当前注册的 `publish_intent_labels` 工具。
+未知列表使用 `[]`，未知可选值使用 `null`。中间件验证参数，将规范化快照 `{intent, summary, labels, evidence, next_step}` 保存在 `ToolMessage.artifact` 中，并发出 `data-agent_labels` 自定义事件。事件的 `tool_call_id` 和 `message_id` 与持久化消息关联；前端实时显示后，以同 ID 的持久化消息替换，避免重复卡片。刷新会话后从持久化 artifact 恢复。中间件只拦截当前注册的 `publish_intent_labels` 工具。
 
 历史兼容仅用于读取与运行：旧调用参数 `stop` 归一化为 `wait_for_user`；`auto`、`auto try again` 和 `auto_try_again` 归一化为 `auto_continue`。新工具结果、artifact 和流式事件始终输出规范值。成功的 `ToolMessage.content` 仅包含 `ok`、`next_step` 和 `message`：等待时说明「意图标签已展示，本轮结束，等待用户下一条输入。」，自动继续时说明「意图标签已展示，请继续执行当前任务的下一步。」；artifact 仍只保存标签快照，不重复状态说明。失败仍返回 `ok: false` 和具体错误。回合结束逻辑仍能读取历史 `next_step=stop` artifact；历史 `auto` artifact 保持继续执行。前端读取旧 artifact 时，也将 `stop`/`auto` 映射为新值，并将旧 `approval.required: true` 映射为 `wait_for_user`，否则为 `auto_continue`。
 
@@ -100,7 +100,7 @@ Gateway 对最终选中的、具有 DataAgent 能力的 `data-agent` lead 运行
 cd backend
 uv run --no-sync python -m pytest tests/test_data_agent_extension.py tests/test_data_agent_prompts.py tests/test_data_agent_intent_labels.py tests/test_data_agent_runtime_middleware.py tests/test_gateway_data_agent_runtime.py -q
 cd ../frontend
-python ../scripts/pnpm.py rstest run data-query.test.ts query-intent-card.dom.test.tsx incremental-stream-state.dom.test.tsx tests/unit/core/messages/utils.test.ts
+python ../scripts/pnpm.py rstest run data-agent.test.ts query-intent-card.dom.test.tsx incremental-stream-state.dom.test.tsx tests/unit/core/messages/utils.test.ts
 python ../scripts/pnpm.py check
 ```
 

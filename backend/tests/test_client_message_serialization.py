@@ -53,12 +53,12 @@ def test_serialize_human_message_preserves_additional_kwargs():
     }
 
 
-def test_serialize_tool_message_preserves_data_query_artifact():
+def test_serialize_tool_message_preserves_data_agent_artifact():
     """嵌入式 Client 的 ToolMessage 实时/values 序列化必须保留 DataAgent artifact。"""
     artifact = {
         "version": 1,
-        "kind": "data_query_labels",
-        "service_name": "data_query",
+        "kind": "data-agent_labels",
+        "service_name": "data-agent",
         "snapshot_id": "sha256:snapshot",
     }
     message = ToolMessage(

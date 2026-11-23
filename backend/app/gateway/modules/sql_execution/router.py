@@ -68,14 +68,14 @@ async def _load_sql_config(agent_name: str, user_id: str):
     except ValueError as exc:
         # 手动 SQL 路由必须把失效的 service_ability 配置转换成稳定的
         # 客户端权限错误，不能让配置错误冒泡为 500。
-        raise HTTPException(status_code=403, detail="Agent does not enable data_query SQL execution") from exc
+        raise HTTPException(status_code=403, detail="Agent does not enable data-agent SQL execution") from exc
     # 内置实现和扩展包实现都通过公开能力合同暴露 name/config；不能按类身份判断，
     # 否则安装独立扩展包后手动 SQL 路由会错误地拒绝已启用的 DataAgent。
-    if ability is None or getattr(ability, "name", None) != "data_query":
-        raise HTTPException(status_code=403, detail="Agent does not enable data_query SQL execution")
+    if ability is None or getattr(ability, "name", None) != "data-agent":
+        raise HTTPException(status_code=403, detail="Agent does not enable data-agent SQL execution")
     config = ability.config
     if not config.sql_execution.enabled:
-        raise HTTPException(status_code=403, detail="Agent does not enable data_query SQL execution")
+        raise HTTPException(status_code=403, detail="Agent does not enable data-agent SQL execution")
     return config
 
 

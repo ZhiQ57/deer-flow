@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
 from . import drivers
 from .binding import resolve_data_source_binding, resolve_execution_dsn

@@ -8,8 +8,10 @@ from typing import Literal
 from langchain_core.tools import tool
 from pydantic import BaseModel, ConfigDict, Field
 
+__all__ = ["QueryIntentLabels", "publish_query_labels_tool"]
 
-class StrictModel(BaseModel):
+
+class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
@@ -41,7 +43,7 @@ ResultFormat = Literal[
 NextStep = Literal["wait_for_user", "auto_continue"]
 
 
-class QueryTimeCondition(StrictModel):
+class QueryTimeCondition(_StrictModel):
     """时间筛选条件。"""
 
     start_date: date | None = Field(default=None, description="开始日期（包含当天），格式 YYYY-MM-DD")
@@ -50,7 +52,7 @@ class QueryTimeCondition(StrictModel):
     granularity: TimeGranularity | None = Field(default=None, description="时间统计粒度")
 
 
-class QueryFilters(StrictModel):
+class QueryFilters(_StrictModel):
     """查询筛选条件。"""
 
     conditions: list[str] = Field(default_factory=list, description="业务筛选条件，例如治疗类型=IVF、状态=已完成")
@@ -59,14 +61,14 @@ class QueryFilters(StrictModel):
     limit: int | None = Field(default=None, ge=1, description="结果数量限制，例如 Top 10")
 
 
-class QueryPresentation(StrictModel):
+class QueryPresentation(_StrictModel):
     """预期呈现方式。"""
 
     fields: list[str] = Field(default_factory=list, description="结果字段，例如患者编号、年龄、治疗日期，主要用于明细查询")
     result_formats: list[ResultFormat] = Field(default_factory=list, description="结果展示形式，例如数据表格、柱状图、折线图")
 
 
-class QueryIntentLabels(StrictModel):
+class QueryIntentLabels(_StrictModel):
     """用户报表查询的完整意图标签。"""
 
     query_title: str = Field(min_length=1, max_length=100, description="查询主题：本次查询的简短标题")

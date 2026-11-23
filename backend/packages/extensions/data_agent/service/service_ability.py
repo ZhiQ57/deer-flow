@@ -1,31 +1,37 @@
-"""DataAgent能力实现类"""
+"""DataAgent 业务能力适配器。"""
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool
 
-logger = logging.getLogger(__name__)
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
+from deerflow.tools.mcp_metadata import is_mcp_tool
+
+__all__ = ["DataAgentServiceAbility"]
+
+# DataAgent 只接受名称严格等于该值的 MCP 检索工具；服务端配置需关闭名前缀。
+SQLRAG_RETRIEVE_TOOL_NAME = "sqlrag_retrieve"
 
 
 class DataAgentServiceAbility:
     """DataAgent 查询闭环的正式 service ability 实现。"""
 
-    name = "data_query"
+    name = "data-agent"
 
-    def __init__(self, config: dict) -> None:
+    def __init__(self, config: DataAgentServiceAbilityConfig) -> None:
         """初始化 DataAgent 能力适配器。
 
         Args:
-            config: 已经通过 Pydantic 合同校验的能力配置。
+            config: 已通过 Pydantic 合同校验的能力配置。
         """
         self.config = config
 
     def build_tools(self) -> list[BaseTool]:
         """返回 DataAgent 当前阶段允许的业务工具。"""
+        # 延迟导入：避免 service 包初始化时加载 agent/tool 层。
         from data_agent.tools.query_labels_tool import publish_query_labels_tool
 
         return [publish_query_labels_tool]
@@ -37,15 +43,11 @@ class DataAgentServiceAbility:
             tools: DeerFlow 已加载的基础、MCP 和社区工具。
 
         Returns:
-            保留唯一的 sqlrag_retrieve 和其他可用工具。
+            保留唯一的 ``sqlrag_retrieve`` 和其他可用工具。
 
         Raises:
             RuntimeError: 名称严格等于 ``sqlrag_retrieve`` 的 MCP 工具不是唯一一个。
         """
-        from deerflow.tools.mcp_metadata import is_mcp_tool
-
-        # TODO: 删除
-        SQLRAG_RETRIEVE_TOOL_NAME = "sqlrag_retrieve"
         filtered: list[BaseTool] = []
         sqlrag_count = 0
         for tool in tools:
@@ -67,9 +69,10 @@ class DataAgentServiceAbility:
 
     def build_middlewares(self) -> list[AgentMiddleware]:
         """返回 DataAgent 当前阶段的业务 middleware。"""
-        from data_agent.middlewares.query_labels_middleware import QueryLabelsMiddleware
+        # 延迟导入：避免 service 包初始化时加载中间件层。
+        from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
 
-        # ADD: 业务 middleware 只挂在 DataAgent 适配器，默认 lead-agent 不受影响。
+        # 业务 middleware 只挂在 DataAgent 适配器，默认 lead-agent 不受影响。
         return [QueryLabelsMiddleware()]
 
     def public_metadata(self) -> dict[str, Any]:

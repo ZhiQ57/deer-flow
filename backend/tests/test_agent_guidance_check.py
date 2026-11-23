@@ -18,6 +18,7 @@ EXPECTED_GUIDANCE_PATHS = {
     "backend/app/gateway/AGENTS.md",
     "backend/app/gateway/routers/AGENTS.md",
     "backend/app/channels/AGENTS.md",
+    "backend/packages/extensions/data_agent/AGENTS.md",
     "mcp-extensions/vssag/AGENTS.md",
     "mcp-extensions/vssag/extension/vssag/AGENTS.md",
     "backend/packages/harness/deerflow/AGENTS.md",

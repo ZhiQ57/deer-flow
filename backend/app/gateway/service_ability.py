@@ -13,9 +13,9 @@ from collections.abc import Mapping
 from typing import Any
 
 import yaml
+
 from data_agent.service.contracts import ServiceAbilityAdapter
 from data_agent.service.registry import resolve_service_ability_safely
-
 from deerflow.config.agents_config import AgentConfig, resolve_agent_dir
 from deerflow.persistence.agents import get_agent_store
 from deerflow.persistence.agents.file import FileAgentStore

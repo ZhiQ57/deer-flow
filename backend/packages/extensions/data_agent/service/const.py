@@ -1,4 +1,6 @@
-DATA_QUERY_VERSION = 1
+"""DataAgent 业务状态机的阶段常量。"""
+
+DATA_AGENT_VERSION = 1
 
 _STAGE_RANK = {
     "idle": 0,

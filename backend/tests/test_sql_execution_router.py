@@ -21,7 +21,7 @@ from app.gateway.modules.sql_execution.runtime_registry import sql_execution_run
 def _service_ability(*, enabled: bool = True) -> dict:
     """构造 DataAgent 查询能力配置。"""
     return {
-        "type": "data_query",
+        "type": "data-agent",
         "version": 1,
         "enable_sql_rag": True,
         "data_source_id": "sales-pg",
@@ -282,7 +282,7 @@ async def test_internal_execute_returns_gateway_authoritative_artifact() -> None
             SimpleNamespace(),
         )
 
-    assert result.kind == "data_query_sql_result"
+    assert result.kind == "data-agent_sql_result"
     assert result.validation["validation_digest"] == "sha256:validation"
     assert result.execution is not None
     assert result.execution["rows"] == [{"region": "华东"}]

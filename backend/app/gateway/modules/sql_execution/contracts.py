@@ -208,7 +208,7 @@ class InternalSqlResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     version: Literal[1] = 1
-    kind: Literal["data_query_sql_result"] = "data_query_sql_result"
+    kind: Literal["data-agent_sql_result"] = "data-agent_sql_result"
     flow_id: str
     data_source_id: str
     validation: dict[str, Any]

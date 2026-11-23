@@ -54,7 +54,7 @@ def _load_run_sql_binding(
         return None
     ability = load_agent_service_ability(agent_config, user_id=user_id)
     sql_execution = getattr(getattr(ability, "config", None), "sql_execution", None)
-    if getattr(ability, "name", None) != "data_query" or sql_execution is None or not sql_execution.enabled:
+    if getattr(ability, "name", None) != "data-agent" or sql_execution is None or not sql_execution.enabled:
         return None
     binding = resolve_data_source_binding(ability.config, secrets=secrets)
     return binding, ability.config.sql_execution.dsn_env
@@ -121,13 +121,13 @@ async def prepare_sql_execution_run_context(
             secrets=secrets,
         )
     except (FileNotFoundError, ValueError):
-        context["data_query_binding_error"] = "DATA_SOURCE_BINDING_INVALID"
+        context["data_agent_binding_error"] = "DATA_SOURCE_BINDING_INVALID"
         return None
     if resolved is None:
         return None
     binding, dsn_ref = resolved
     database_secrets = _detach_database_secret(context, dsn_ref, secrets)
-    context["data_query_binding"] = binding
+    context["data_agent_binding"] = binding
     return PreparedSqlExecutionRunContext(
         thread_id=thread_id,
         user_id=user_id,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
 
 def execute_postgres(

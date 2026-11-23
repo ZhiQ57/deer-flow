@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+__all__ = ["DataAgentServiceAbilityConfig", "SqlExecutionConfig"]
 
 _DATABASE_TYPE_ALIASES = {
     "mysql": "mysql",
@@ -17,24 +18,12 @@ _DATABASE_TYPE_ALIASES = {
     "postgresqls": "postgresql",
 }
 _SECRET_REF_PATTERN = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*|secret://[^\s]+)$")
-logger = logging.getLogger(__name__)
-
-
-class BaseServiceAbilityConfig(BaseModel):
-    """业务能力字段抽象配置类"""
-
-    # 业务名称
-    service_name: str
-    # 审批模式: auto=自动审批, on_ambiguity=仅在意图不明确时审批, always=总是审批.
-    confirmation_mode: Literal["auto", "on_ambiguity", "always"] = "on_ambiguity"
-    # 版本号
-    version: str
 
 
 class SqlExecutionConfig(BaseModel):
     """SQL 只读执行配置。"""
 
-    # ADD: 定义 DataAgent SQL 执行参数；表/字段权限由检索证据或 Executor 授权层负责。
+    # 定义 DataAgent SQL 执行参数；表/字段权限由检索证据或 Executor 授权层负责。
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = True
@@ -48,7 +37,7 @@ class SqlExecutionConfig(BaseModel):
     max_result_chars: int = Field(default=100_000, ge=1_000, le=1_000_000)
     allowed_schemas: list[str] = Field(default_factory=list)
 
-    # ADD: 阻止 Pydantic 把 Python bool 静默转换成 SQL 数值预算 1/0。
+    # 阻止 Pydantic 把 Python bool 静默转换成 SQL 数值预算 1/0。
     @field_validator(
         "statement_timeout_seconds",
         "max_execution_attempts",
@@ -99,28 +88,29 @@ class SqlExecutionConfig(BaseModel):
         return self
 
 
-class DataQueryServiceAbilityConfig(BaseModel):
-    """DataAgent service ability 配置参数"""
+class DataAgentServiceAbilityConfig(BaseModel):
+    """DataAgent service ability 配置参数。"""
 
-    # ADD: 为 DataAgent 固定能力类型和版本，阻止适配器猜测配置含义。
+    # 为 DataAgent 固定能力类型和版本，阻止适配器猜测配置含义。
     model_config = ConfigDict(extra="allow")
-    # 审批模式: auto=自动审批, on_ambiguity=仅在意图不明确时审批, always=总是审批.
+    # 审批模式：auto=自动审批，on_ambiguity=仅在意图不明确时审批，always=总是审批。
     confirmation_mode: Literal["auto", "on_ambiguity", "always"] = "on_ambiguity"
-    # 是否允许子代理执行 SQL
+    # 是否允许子代理执行 SQL。
     enable_subagent_sql_execution: bool = True
-    # TODO 其他参数需要增加
 
-    type: Literal["data_query"]  # TODO 删除
-    version: Literal[1]  # TODO 删除
-    enable_sql_rag: Literal[True] = True  # TODO 删除
-    data_source_id: str = Field(min_length=1, max_length=128)  # TODO 删除
-    source_binding_mode: Literal["same_physical_target", "logical_data_source"] = "same_physical_target"  # TODO 删除
+    # 以下字段保留用于兼容既有 config.yaml；标签路径不读取这些字段。
+    type: Literal["data-agent"]
+    version: Literal[1]
+    enable_sql_rag: Literal[True] = True
+    data_source_id: str = Field(min_length=1, max_length=128)
+    source_binding_mode: Literal["same_physical_target", "logical_data_source"] = "same_physical_target"
 
-    min_auto_confidence: float = Field(default=0.85, ge=0.0, le=1.0)  # TODO 删除
+    min_auto_confidence: float = Field(default=0.85, ge=0.0, le=1.0)
     sql_subagent_name: str = Field(default="sql-subagent", min_length=1, max_length=100)
+
     sql_execution: SqlExecutionConfig
 
-    # ADD: 自动确认阈值必须是数值，不能把 true/false 解释成 1/0。
+    # 自动确认阈值必须是数值，不能把 true/false 解释成 1/0。
     @field_validator("min_auto_confidence", mode="before")
     @classmethod
     def _reject_boolean_confidence(cls, value: object) -> object:
@@ -129,15 +119,16 @@ class DataQueryServiceAbilityConfig(BaseModel):
             raise ValueError("min_auto_confidence 不能使用布尔值。")
         return value
 
-    @field_validator("data_source_id", "sql_subagent_name")
+    # 先去除首尾空白，再让 min_length 拒绝空白字符串。
+    @field_validator("data_source_id", "sql_subagent_name", mode="before")
     @classmethod
-    def _strip_required_strings(cls, value: str) -> str:
+    def _strip_required_strings(cls, value: object) -> object:
         """去除配置字符串首尾空白。"""
-        return value.strip()
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
-    def _validate_sql_requirement(self) -> DataQueryServiceAbilityConfig:
-        """启用 SQL-RAG 时确保 允许开启 SQL 执行"""
+    def _validate_sql_requirement(self) -> DataAgentServiceAbilityConfig:
+        """启用 SQL-RAG 时确保允许开启 SQL 执行。"""
         if self.enable_sql_rag and not self.sql_execution.enabled:
             raise ValueError("enable_sql_rag=true 时 sql_execution.enabled 必须为 true。")
         return self

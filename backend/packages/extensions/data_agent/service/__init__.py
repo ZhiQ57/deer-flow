@@ -1,10 +1,9 @@
-"""DataAgent service ability 扩展。"""
+"""DataAgent service ability 扩展入口。"""
 
-# ADD: 暴露 DataAgent service ability 配置和解析入口，避免业务模块互相导入实现细节。
-from .config import DataQueryServiceAbilityConfig
-from .registry import DataAgentServiceAbility
+from data_agent.service.service_ability import DataAgentServiceAbility
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
 __all__ = [
     "DataAgentServiceAbility",
-    "DataQueryServiceAbilityConfig",
+    "DataAgentServiceAbilityConfig",
 ]

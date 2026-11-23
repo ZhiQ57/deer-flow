@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from hashlib import sha256
 from typing import Any
 
-from data_agent.service.data_query.service_config import DataAgentServiceAbilityConfig
 from sqlglot import exp, parse
 from sqlglot.errors import ParseError
+
+from data_agent.service.service_config import DataAgentServiceAbilityConfig
 
 from .contracts import SqlValidationRequest, SqlValidationResult
 

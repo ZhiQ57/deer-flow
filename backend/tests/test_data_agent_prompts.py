@@ -1,7 +1,9 @@
 """DataAgent reads ordered prompt layers as installed package resources."""
 
 import pytest
-from data_agent.prompts import build_data_agent_prompt, build_template
+
+from data_agent.agents.lead_agent import prompt as prompt_module
+from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
 
 _RETIRED_APPROVAL_NAMES = ("ask_intent_approval", "approval_required", "approval_reason", "flow_id", "next_tool", "QueryIntentApprovalMiddleware", "query_intent_approval")
 
@@ -24,13 +26,13 @@ def clear_prompt_cache():
 
 def test_prompt_layers_are_the_four_ordered_business_layers():
     """Order defines precedence: identity, labels, clarification, retrieval."""
-    assert build_template.PROMPT_LAYERS == ("soul.md", "intent_route.md", "clarification.md", "retrieval_guide.md")
+    assert prompt_module.PROMPT_LAYERS == ("soul.md", "intent_route.md", "clarification.md", "retrieval_guide.md")
 
 
 def test_prompt_is_built_from_all_layers_independent_of_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     prompt = build_data_agent_prompt()
-    markers = [f"<!-- data_agent/prompts/{filename} -->" for filename in build_template.PROMPT_LAYERS]
+    markers = [f"<!-- data_agent/prompts/{filename} -->" for filename in prompt_module.PROMPT_LAYERS]
     assert all(prompt.count(marker) == 1 for marker in markers)
     assert [prompt.index(marker) for marker in markers] == sorted(prompt.index(marker) for marker in markers)
     assert "publish_intent_labels" in prompt
@@ -84,15 +86,15 @@ def test_intent_route_layer_uses_next_step_instead_of_the_retired_approval_field
 
 
 def test_missing_layer_fails_instead_of_falling_back(tmp_path, monkeypatch):
-    monkeypatch.setattr(build_template, "files", lambda _: tmp_path)
+    monkeypatch.setattr(prompt_module, "files", lambda _: tmp_path)
     (tmp_path / "soul.md").write_text("角色", encoding="utf-8")
     with pytest.raises(FileNotFoundError):
         build_data_agent_prompt()
 
 
 def test_empty_layer_fails_instead_of_loading_partial_policy(tmp_path, monkeypatch):
-    monkeypatch.setattr(build_template, "files", lambda _: tmp_path)
-    for filename in build_template.PROMPT_LAYERS:
+    monkeypatch.setattr(prompt_module, "files", lambda _: tmp_path)
+    for filename in prompt_module.PROMPT_LAYERS:
         (tmp_path / filename).write_text("﻿ \n", encoding="utf-8")
     with pytest.raises(ValueError, match="soul.md"):
         build_data_agent_prompt()
