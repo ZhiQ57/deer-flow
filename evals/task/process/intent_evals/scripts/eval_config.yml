@@ -189,12 +189,41 @@ metrics:
     higher_is_better: false
 
   - name: p95_elapsed_seconds
-    description: 
+    description:
     type: p95
     source: output.elapsed_seconds
     dimension: EC/efficiency_cost
     unit: seconds
     higher_is_better: false
+
+  # 逐样本标签数组 + scikit-learn 分类指标
+  - name: rule_slot_classification
+    description: 规则槽位一对一匹配的多标签指标（含 MCC、Cohen's kappa、混淆矩阵）
+    type: classification
+    family: rule_slot
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: slot_classification
+    description: Judge 语义槽位匹配的逐槽位决策指标（开放标签空间，不发布 MCC/kappa）
+    type: classification
+    family: slot
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: category_classification
+    description: 槽位类别存在性的多标签指标（闭合类别空间，含 MCC、Cohen's kappa）
+    type: classification
+    family: category
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: publish_decision_classification
+    description: must/must_not 发布决策的二分类指标（含 MCC、Cohen's kappa、混淆矩阵）
+    type: classification
+    family: publish_decision
+    dimension: FC/result_correctness
+    higher_is_better: true
 
 
 # 语义裁判注册

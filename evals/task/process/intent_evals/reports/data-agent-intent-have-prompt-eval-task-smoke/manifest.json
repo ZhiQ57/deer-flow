@@ -1,0 +1,58 @@
+{
+  "experiment": "data-agent-intent-have-prompt-eval-task",
+  "run_label": "smoke",
+  "created_at": "2026-11-20T09:37:47.159463+00:00",
+  "dataset": {
+    "name": "intent_master",
+    "langfuse_name": "intent_evals/intent_master_v01",
+    "version": "2026-11-19T04:10:18+00:00",
+    "source_file": "D:\\A-PythonWork\\AOpenGithub\\deer-flow\\evals\\task\\process\\intent_evals\\datasets\\v01\\intent_master_v01.jsonl",
+    "source_sha256": "0d21ce0b36c290dc1453a6042bf43017d840fa86b407b4b1d24554197c72f6ac",
+    "sample_count": 2
+  },
+  "harness": {
+    "name": "deerflow",
+    "run_type": "gateway",
+    "url": "http://127.0.0.1:2026",
+    "assistant_id": "data-agent",
+    "model_name": "Hy4-WorkBuddy-Free",
+    "thinking_enabled": true
+  },
+  "settings": {
+    "concurrency": 1,
+    "timeout_seconds": 300.0
+  },
+  "framework": {
+    "langfuse_sdk": "5.2.0",
+    "scikit_learn": "1.9.1",
+    "scipy": "1.18.1",
+    "numpy": "2.5.5"
+  },
+  "judge": null,
+  "evaluators": [
+    "execution_status",
+    "publish_call",
+    "publish_process",
+    "arguments",
+    "clarification",
+    "rule_slot"
+  ],
+  "metrics": [
+    "execution_ok_rate",
+    "publish_call_accuracy",
+    "publish_process_ok_rate",
+    "arguments_schema_valid_rate",
+    "next_step_correct_rate",
+    "micro_rule_slot_f1",
+    "rule_intent_exact_match_rate",
+    "clarification_count",
+    "unexpected_question_count",
+    "avg_total_tokens",
+    "p95_elapsed_seconds",
+    "rule_slot_classification",
+    "category_classification",
+    "publish_decision_classification"
+  ],
+  "trace_coverage": "output_only",
+  "experiment_url": "http://127.0.0.1:6001/project/cmwabxzl60007o04meoo5uj70/experiments/results?baseline=23748c89762d4583"
+}

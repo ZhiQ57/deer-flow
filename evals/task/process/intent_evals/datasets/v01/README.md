@@ -132,10 +132,10 @@ B超结果怎么样”沿用旧标注明细查询，具体分析口径需要进�
 ## 5. 导入 Langfuse
 
 ```bash
-backend/.venv/Scripts/python.exe -X utf8 -B \
+uv run --project evals python \
   evals/task/process/intent_evals/scripts/import_datasets_to_langfuse.py --dry-run
 
-backend/.venv/Scripts/python.exe -X utf8 -B \
+uv run --project evals python \
   evals/task/process/intent_evals/scripts/import_datasets_to_langfuse.py
 ```
 
@@ -149,7 +149,7 @@ backend/.venv/Scripts/python.exe -X utf8 -B \
 五个 JSONL、主集与专项集的一对一关系及生产工具参数 Schema：
 
 ```bash
-backend/.venv/Scripts/python.exe -X utf8 -B \
+uv run --project evals python \
   evals/task/process/intent_evals/scripts/migrate_intent_labels_v01.py --check
 ```
 

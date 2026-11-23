@@ -13,15 +13,16 @@
 
 前置条件：
     - Gateway 已启动，DataAgent 扩展已启用，且存在配置中的 Agent。
-    - 评测环境包含 backend 依赖，并安装 Langfuse Python SDK >= 5.2.0。
+    - 在仓库根目录用 ``uv run --project evals`` 运行；评测依赖只装进
+      ``evals/.venv``，不混入 backend 环境。
     - 凭据写在 ``evals/.env`` 或 ``settings.env_file`` 指向的文件中；
       配置里只使用 ``${ENV_VAR}`` 引用，不保存明文。
 
 示例：
-    ``python evals/task/process/intent_evals/scripts/run_intent_evals.py \\
+    ``uv run --project evals python evals/task/process/intent_evals/scripts/run_intent_evals.py \\
         --dataset-version 2026-11-13T00:00:00Z --limit 2``
 
-    ``python evals/task/process/intent_evals/scripts/run_intent_evals.py \\
+    ``uv run --project evals python evals/task/process/intent_evals/scripts/run_intent_evals.py \\
         --experiment intent-have-prompt-eval-task --no-judge --run-label smoke``
 """
 
@@ -52,6 +53,9 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 import langfuse as langfuse_sdk  # noqa: E402
+import numpy as np  # noqa: E402
+import scipy  # noqa: E402
+import sklearn  # noqa: E402
 from evals.task.process.intent_evals.datasets.import_datasets_to_langfuse import (  # noqa: E402
     TOOL_SCHEMA_VERSION,
     DatasetFile,
@@ -71,15 +75,19 @@ from evals.task.process.intent_evals.scripts.config import (  # noqa: E402
 )
 from evals.task.process.intent_evals.scripts.evaluator import (  # noqa: E402
     EVALUATOR_REGISTRY,
-    PUBLISH_TOOL_NAME,
 )
 from evals.task.process.intent_evals.scripts.gateway_client import (  # noqa: E402
     GatewayClient,
     GatewayError,
 )
 from evals.task.process.intent_evals.scripts.metrics import (  # noqa: E402
+    PUBLISH_TOOL_NAME,
     MetricSpec,
     evaluate_metrics,
+    load_gold_output,
+)
+from evals.task.process.intent_evals.scripts.report import (  # noqa: E402
+    render_report,
 )
 from evals.task.process.intent_evals.scripts.utils.evals_utils import (  # noqa: E402
     content_text,
@@ -91,6 +99,14 @@ CLARIFICATION_TOOL_NAME = "ask_clarification"
 GATEWAY_TOKEN_ENV = "DEER_FLOW_GATEWAY_TOKEN"
 MIN_LANGFUSE_VERSION = "5.2.0"
 DEFAULT_CONFIG_FILE = _SCRIPTS_DIR / "eval_config.yml"
+
+# 分类指标依赖的逐样本证据；rule_slot 与 category 共用同一份规则槽位矩阵。
+_CLASSIFICATION_REQUIRES = {
+    "rule_slot": "rule_slot_applicable",
+    "slot": "slot_applicable",
+    "category": "rule_slot_applicable",
+    "publish_decision": "publish_call_applicable",
+}
 
 # 每次运行生成短码，用于线程 ID 和 Langfuse run 名称；--run-label 可覆盖。
 _RUN_CODE = "0000"
@@ -762,6 +778,15 @@ def _resolve_metrics(
     selected: list[MetricSpec] = []
     for name in names:
         spec = config.metrics[name]
+        if spec.type == "classification":
+            required = _CLASSIFICATION_REQUIRES[spec.family]
+            if required not in emitted:
+                if experiment.metrics is not None:
+                    raise ValueError(f"指标 {name} 依赖未选择的评分：{required}")
+                print(f"[PLAN] 跳过指标 {name}：缺少评分 {required}")
+                continue
+            selected.append(spec)
+            continue
         dependencies = {
             spec.score,
             spec.applicable,
@@ -866,6 +891,16 @@ def _write_report(
         "missing_count": max(0, len(selected) - len(result.item_results)),
     }
     run_evaluations = _serialize_evaluations(getattr(result, "run_evaluations", None))
+    metadata_by_id = {
+        item["id"]: item.get("metadata") or {}
+        for item in dataset_file.items
+        if isinstance(item.get("id"), str)
+    }
+    expected_modes_by_id: dict[str, str] = {}
+    for dataset_item in dataset_file.items:
+        expectation = load_gold_output(dataset_item.get("expected_output"))
+        if expectation is not None and expectation.get("mode") in {"must", "must_not"}:
+            expected_modes_by_id[dataset_item["id"]] = expectation["mode"]
     manifest = {
         "experiment": cell.experiment.name,
         "run_label": run_label,
@@ -892,7 +927,12 @@ def _write_report(
             "concurrency": config.settings.concurrency,
             "timeout_seconds": config.settings.timeout_seconds,
         },
-        "framework": {"langfuse_sdk": langfuse_sdk.__version__},
+        "framework": {
+            "langfuse_sdk": langfuse_sdk.__version__,
+            "scikit_learn": sklearn.__version__,
+            "scipy": scipy.__version__,
+            "numpy": np.__version__,
+        },
         "judge": judge,
         "evaluators": list(cell.evaluator_names),
         "metrics": [spec.name for spec in cell.metrics],
@@ -912,34 +952,16 @@ def _write_report(
         "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in items),
         encoding="utf-8",
     )
-    report_lines = [
-        f"# {cell.experiment.name}",
-        "",
-        f"- run_label: `{run_label}`",
-        f"- dataset: `{cell.dataset.langfuse_name}` @ `{cell.dataset_version.isoformat() if cell.dataset_version else '<未指定>'}`",
-        f"- harness: `{cell.harness.name}` ({gateway_url})",
-        f"- assistant_id: `{cell.harness.assistant_id}`",
-        f"- model: `{cell.harness.model_name or '<default>'}`",
-        f"- judge: `{cell.judge_model.model if cell.judge_model else 'off'}`",
-        "- trace_coverage: `output_only`",
-        f"- concurrency: {config.settings.concurrency}, timeout: {config.settings.timeout_seconds:g}s",
-        f"- samples: {counts['sample_count']}, scored: {counts['scored_count']}, failed: {counts['failed_count']}, missing: {counts['missing_count']}",
-        "",
-        "## Run scores",
-        "",
-    ]
-    for evaluation in run_evaluations:
-        comment = f" — {evaluation['comment']}" if evaluation.get("comment") else ""
-        report_lines.append(
-            f"- `{evaluation['name']}` = {evaluation['value']}{comment}"
-        )
-    report_lines.extend(
-        [
-            "",
-            "逐样本证据见 `cases.jsonl`；版本与配置见 `manifest.json`；机读指标见 `metrics.json`。",
-        ]
+    report = render_report(
+        manifest=manifest,
+        counts=counts,
+        run_evaluations=run_evaluations,
+        metrics=cell.metrics,
+        items=items,
+        metadata_by_id=metadata_by_id,
+        expected_modes_by_id=expected_modes_by_id,
     )
-    (run_dir / "report.md").write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+    (run_dir / "report.md").write_text(report, encoding="utf-8")
     return run_dir
 
 

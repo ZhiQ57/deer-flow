@@ -18,7 +18,11 @@ from evals.task.process.intent_evals.datasets.import_datasets_to_langfuse import
     load_env_file,
 )
 from evals.task.process.intent_evals.scripts.evaluator import EVALUATOR_REGISTRY
-from evals.task.process.intent_evals.scripts.metrics import METRIC_TYPES, MetricSpec
+from evals.task.process.intent_evals.scripts.metrics import (
+    CLASSIFICATION_FAMILIES,
+    METRIC_TYPES,
+    MetricSpec,
+)
 
 _ENV_REF = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 _PARAMETER_KEYS = frozenset({"assistant_id", "model_name", "thinking_enabled"})
@@ -450,12 +454,19 @@ def _load_metrics(raw: Any) -> dict[str, MetricSpec]:
             for key in ("tp", "fp", "fn"):
                 if not isinstance(entry.get(key), str):
                     raise ValueError(f"指标 {name} 缺少 {key}")
+        elif metric_type == "classification":
+            family = entry.get("family")
+            if family not in CLASSIFICATION_FAMILIES:
+                raise ValueError(
+                    f"指标 {name} 的 family 未知：{family!r}；可选 {sorted(CLASSIFICATION_FAMILIES)}"
+                )
         else:
             if not isinstance(entry.get("source"), str):
                 raise ValueError(f"指标 {name} 缺少 source")
         metrics[name] = MetricSpec(
             name=name,
             type=metric_type,
+            family=entry.get("family"),
             score=entry.get("score"),
             applicable=entry.get("applicable"),
             tp=entry.get("tp"),

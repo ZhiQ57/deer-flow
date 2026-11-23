@@ -13,70 +13,16 @@ from typing import Any
 
 import httpx
 from evals.task.process.intent_evals.scripts.metrics import (
-    extract_slots,
+    decision_metric_values,
+    load_gold_output,
     rule_slot_counts,
+    slot_inputs,
 )
 from evals.task.process.intent_evals.scripts.utils.evals_utils import content_text
 from langfuse import Evaluation
 
-PUBLISH_TOOL_NAME = "publish_intent_labels"
 ALLOWED_NEXT_STEPS = {"wait_for_user", "auto_continue"}
 _JUDGE_TIMEOUT_SECONDS = 60.0
-
-
-def load_gold_output(
-    expected_output: Any, target: str = PUBLISH_TOOL_NAME
-) -> dict[str, Any] | None:
-    """读取标准动作中的 ``publish_intent_labels`` 期望。
-
-    Args:
-        expected_output: DatasetItem 的 ``expected_output``。
-        target: 工具名，默认 ``publish_intent_labels``。
-
-    Returns:
-        匹配的期望字典；不存在时返回 ``None``。
-    """
-    if not isinstance(expected_output, dict):
-        return None
-    for expectation in expected_output.get("value") or []:
-        if isinstance(expectation, dict) and expectation.get("target") == target:
-            return expectation
-    return None
-
-
-def _slot_inputs(
-    output: Any,
-    expected_output: Any,
-) -> tuple[list[dict[str, str]] | None, list[dict[str, str]] | None, str | None]:
-    """准备 Gold 和预测槽位。
-
-    Args:
-        output: Gateway task 输出。
-        expected_output: DatasetItem 的 ``expected_output``。
-
-    Returns:
-        ``(gold_slots, predicted_slots, reason)``。当返回原因时，前两项为
-        ``None``；``reason`` 为 ``no_expectation``、``execution_failed`` 或
-        ``gold_missing``。
-    """
-    expectation = load_gold_output(expected_output)
-    if expectation is None or expectation.get("mode") != "must":
-        return None, None, "no_expectation"
-
-    output = output if isinstance(output, dict) else {}
-    if output.get("status") != "ok":
-        return None, None, "execution_failed"
-
-    gold_arguments = expectation.get("arguments")
-    if not isinstance(gold_arguments, dict) or not isinstance(
-        gold_arguments.get("labels"), dict
-    ):
-        return None, None, "gold_missing"
-
-    labels = output.get("published_labels")
-    if not isinstance(labels, dict):
-        labels = {}
-    return extract_slots(gold_arguments["labels"]), extract_slots(labels), None
 
 
 def _slot_metric_evaluations(
@@ -87,7 +33,7 @@ def _slot_metric_evaluations(
     fp: int,
     fn: int,
 ) -> list[Evaluation]:
-    """构造 Slot 的 TP/FP/FN、F1 和完全匹配评分。
+    """构造 Slot 的 TP/FP/FN、Precision/Recall/F1 和完全匹配评分。
 
     Args:
         prefix: ``rule_slot`` 或 ``slot``。
@@ -99,15 +45,15 @@ def _slot_metric_evaluations(
     Returns:
         评分列表。
     """
-    precision = tp / (tp + fp) if tp + fp else 0.0
-    recall = tp / (tp + fn) if tp + fn else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    precision, recall, f1 = decision_metric_values(tp, fp, fn)
     exact_match = 1.0 if fp == 0 and fn == 0 else 0.0
     return [
         Evaluation(name=f"{prefix}_applicable", value=1.0),
         Evaluation(name=f"{prefix}_tp", value=float(tp)),
         Evaluation(name=f"{prefix}_fp", value=float(fp)),
         Evaluation(name=f"{prefix}_fn", value=float(fn)),
+        Evaluation(name=f"{prefix}_precision", value=precision),
+        Evaluation(name=f"{prefix}_recall", value=recall),
         Evaluation(name=f"{prefix}_f1", value=f1, comment=f"TP={tp}, FP={fp}, FN={fn}"),
         Evaluation(name=f"{exact_match_prefix}_applicable", value=1.0),
         Evaluation(
@@ -493,7 +439,7 @@ def rule_slot_evaluator(
     Returns:
         规则 Slot 的 TP/FP/FN、F1 和完全匹配评分。
     """
-    gold_slots, predicted_slots, reason = _slot_inputs(output, expected_output)
+    gold_slots, predicted_slots, reason = slot_inputs(output, expected_output)
     if reason == "no_expectation":
         return []
     if reason is not None or gold_slots is None or predicted_slots is None:
@@ -537,7 +483,7 @@ def judge_slot_evaluator(
     Returns:
         语义 Slot 评分和 Judge 可用性评分。
     """
-    gold_slots, predicted_slots, reason = _slot_inputs(output, expected_output)
+    gold_slots, predicted_slots, reason = slot_inputs(output, expected_output)
     if reason == "no_expectation":
         return []
     if reason is not None or gold_slots is None or predicted_slots is None:
@@ -555,6 +501,15 @@ def judge_slot_evaluator(
                 comment="预测为空，按全部 FN 计分",
             ),
             Evaluation(name="judge_error", value=0.0),
+            Evaluation(
+                name="slot_match_count",
+                value=0.0,
+                metadata={
+                    "matches": [],
+                    "gold_count": len(gold_slots),
+                    "predicted_count": 0,
+                },
+            ),
             *_slot_metric_evaluations(
                 prefix="slot",
                 exact_match_prefix="intent_exact_match",
@@ -607,6 +562,15 @@ def judge_slot_evaluator(
     return [
         Evaluation(name="judge_slot_applicable", value=1.0),
         Evaluation(name="judge_error", value=0.0),
+        Evaluation(
+            name="slot_match_count",
+            value=float(tp),
+            metadata={
+                "matches": matches,
+                "gold_count": len(gold_slots),
+                "predicted_count": len(predicted_slots),
+            },
+        ),
         *_slot_metric_evaluations(
             prefix="slot",
             exact_match_prefix="intent_exact_match",
@@ -667,6 +631,8 @@ EVALUATOR_REGISTRY: dict[str, EvaluatorSpec] = {
             "rule_slot_tp",
             "rule_slot_fp",
             "rule_slot_fn",
+            "rule_slot_precision",
+            "rule_slot_recall",
             "rule_slot_f1",
             "rule_intent_exact_match_applicable",
             "rule_intent_exact_match",
@@ -681,7 +647,10 @@ EVALUATOR_REGISTRY: dict[str, EvaluatorSpec] = {
             "slot_tp",
             "slot_fp",
             "slot_fn",
+            "slot_precision",
+            "slot_recall",
             "slot_f1",
+            "slot_match_count",
             "intent_exact_match_applicable",
             "intent_exact_match",
         ),

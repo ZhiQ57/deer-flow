@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# -*- coding: utf-8 -*-
 """意图识别评测数据集导入脚本。
 
 作用：
@@ -29,10 +28,11 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -1086,7 +1086,7 @@ def main(argv: list[str] | None = None) -> int:
         from langfuse import Langfuse
     except ImportError:
         print(
-            "[ERROR] 未安装 langfuse SDK；请使用 backend/.venv 的 Python 运行。",
+            "[ERROR] 未安装 langfuse SDK；请先执行 uv sync --project evals，再用 uv run --project evals python 运行。",
             file=sys.stderr,
         )
         return 2

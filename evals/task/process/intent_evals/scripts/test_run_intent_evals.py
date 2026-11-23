@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
+import numpy as np
 from langfuse.experiment import Evaluation, ExperimentItemResult, ExperimentResult
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5]))
@@ -58,11 +59,7 @@ def load_master_dataset() -> DatasetFile:
     Returns:
         已通过校验的 ``DatasetFile``。
     """
-    dataset_file = next(
-        item
-        for item in discover_dataset_files(DEFAULT_DATASETS_DIR)
-        if item.langfuse_name == MASTER_LANGFUSE_NAME
-    )
+    dataset_file = next(item for item in discover_dataset_files(DEFAULT_DATASETS_DIR) if item.langfuse_name == MASTER_LANGFUSE_NAME)
     issues = load_dataset_file(dataset_file, allow_easy=False)
     if issues:
         raise AssertionError([issue.render() for issue in issues])
@@ -70,11 +67,7 @@ def load_master_dataset() -> DatasetFile:
 
 
 MASTER_DATASET = load_master_dataset()
-MUST_ITEM = next(
-    item
-    for item in MASTER_DATASET.items
-    if item["expected_output"]["value"][0]["mode"] == "must"
-)
+MUST_ITEM = next(item for item in MASTER_DATASET.items if item["expected_output"]["value"][0]["mode"] == "must")
 GOLD_ARGUMENTS = copy.deepcopy(MUST_ITEM["expected_output"]["value"][0]["arguments"])
 GOLD_LABELS = copy.deepcopy(GOLD_ARGUMENTS["labels"])
 
@@ -195,9 +188,7 @@ def publish_tool_message(call_id: str = "call-p", *, status: str = "success") ->
         )
     else:
         artifact = None
-        content = json.dumps(
-            {"ok": False, "error": "labels.query_title 不能为空"}, ensure_ascii=False
-        )
+        content = json.dumps({"ok": False, "error": "labels.query_title 不能为空"}, ensure_ascii=False)
     return {
         "type": "tool",
         "name": PUBLISH,
@@ -232,9 +223,7 @@ def clarification_messages() -> list[dict]:
             "tool_call_id": "call-q",
             "status": None,
             "content": "时间范围？",
-            "artifact": {
-                "human_input": {"request_id": "req-1", "question": "时间范围？"}
-            },
+            "artifact": {"human_input": {"request_id": "req-1", "question": "时间范围？"}},
         },
     ]
 
@@ -334,19 +323,13 @@ class SSEParsingTests(unittest.TestCase):
         )
 
     def test_invalid_json_raises(self) -> None:
-        response = SimpleNamespace(
-            iter_lines=lambda: iter(["event: values", "data: {bad", ""])
-        )
+        response = SimpleNamespace(iter_lines=lambda: iter(["event: values", "data: {bad", ""]))
         with self.assertRaises(GatewayError):
             list(gateway_client.iter_sse(response))
 
     def test_run_id_from_content_location(self) -> None:
-        self.assertEqual(
-            gateway_client._run_id_from_location("/api/threads/t1/runs/r1"), "r1"
-        )
-        self.assertEqual(
-            gateway_client._run_id_from_location("/api/threads/t1/runs/r1/"), "r1"
-        )
+        self.assertEqual(gateway_client._run_id_from_location("/api/threads/t1/runs/r1"), "r1")
+        self.assertEqual(gateway_client._run_id_from_location("/api/threads/t1/runs/r1/"), "r1")
         self.assertIsNone(gateway_client._run_id_from_location(None))
 
     def test_loopback_url_uses_localhost(self) -> None:
@@ -404,9 +387,7 @@ class MessageTests(unittest.TestCase):
         )
         item["expected_output"] = {"secret": "不应出现在消息里"}
         messages, history_count, trace_count = runner.build_turn_messages(item["input"])
-        self.assertEqual(
-            [message["role"] for message in messages], ["user", "assistant", "user"]
-        )
+        self.assertEqual([message["role"] for message in messages], ["user", "assistant", "user"])
         self.assertEqual(history_count, 2)
         self.assertEqual(trace_count, 2)
         self.assertIn("冻结的工具轨迹", messages[-1]["content"])
@@ -499,18 +480,14 @@ class RunItemTests(unittest.TestCase):
                 },
             ]
         )
-        output = runner.run_item(
-            sample_item(user_replies=["按2024年"]), gateway=gateway
-        )
+        output = runner.run_item(sample_item(user_replies=["按2024年"]), gateway=gateway)
         self.assertEqual(output["outcome"], "published")
         self.assertEqual(output["clarification_reply_count"], 1)
         self.assertEqual(len(output["clarifications"]), 1)
         self.assertEqual(output["clarifications"][0]["request_id"], "req-1")
         reply = gateway.bodies[1]["input"]["messages"][0]
         self.assertEqual(reply["content"], "按2024年")
-        self.assertEqual(
-            reply["additional_kwargs"]["human_input_response"]["request_id"], "req-1"
-        )
+        self.assertEqual(reply["additional_kwargs"]["human_input_response"]["request_id"], "req-1")
         self.assertTrue(reply["additional_kwargs"]["hide_from_ui"])
 
     def test_clarification_without_reply_is_not_fabricated(self) -> None:
@@ -536,9 +513,7 @@ class RunItemTests(unittest.TestCase):
                 {
                     "run_status": "success",
                     "next": [],
-                    "messages": [
-                        {"type": "ai", "content": "无法处理该问题", "tool_calls": []}
-                    ],
+                    "messages": [{"type": "ai", "content": "无法处理该问题", "tool_calls": []}],
                 }
             ]
         )
@@ -666,6 +641,8 @@ class EvaluatorTests(unittest.TestCase):
         )
         values = evaluation_values(scores)
         self.assertEqual(values["rule_slot_applicable"], 1.0)
+        self.assertEqual(values["rule_slot_precision"], 0.0)
+        self.assertEqual(values["rule_slot_recall"], 0.0)
         self.assertEqual(values["rule_slot_f1"], 0.0)
         self.assertGreater(values["rule_slot_fn"], 0)
         self.assertEqual(values["rule_intent_exact_match"], 0.0)
@@ -676,6 +653,8 @@ class EvaluatorTests(unittest.TestCase):
             expected_output={"value": [must_expectation()]},
         )
         values = evaluation_values(scores)
+        self.assertEqual(values["rule_slot_precision"], 1.0)
+        self.assertEqual(values["rule_slot_recall"], 1.0)
         self.assertEqual(values["rule_slot_f1"], 1.0)
         self.assertEqual(values["rule_intent_exact_match"], 1.0)
 
@@ -702,7 +681,12 @@ class EvaluatorTests(unittest.TestCase):
         values = evaluation_values(scores)
         self.assertEqual(values["judge_slot_applicable"], 1.0)
         self.assertEqual(values["judge_error"], 0.0)
+        self.assertEqual(values["slot_precision"], 0.0)
+        self.assertEqual(values["slot_recall"], 0.0)
         self.assertGreater(values["slot_fn"], 0)
+        evidence = next(score for score in scores if score.name == "slot_match_count")
+        self.assertEqual(evidence.metadata["matches"], [])
+        self.assertEqual(evidence.metadata["predicted_count"], 0)
 
     def test_judge_success(self) -> None:
         expected_output = {"value": [must_expectation()]}
@@ -724,12 +708,14 @@ class EvaluatorTests(unittest.TestCase):
         values = evaluation_values(scores)
         self.assertEqual(values["judge_slot_applicable"], 1.0)
         self.assertEqual(values["judge_error"], 0.0)
+        self.assertGreater(values["slot_precision"], 0)
+        self.assertGreater(values["slot_recall"], 0)
         self.assertGreater(values["slot_tp"], 0)
+        evidence = next(score for score in scores if score.name == "slot_match_count")
+        self.assertEqual(evidence.metadata["matches"][0]["gold"], 0)
 
     def test_judge_failure_is_reported(self) -> None:
-        with patch.object(
-            evaluator_module, "_invoke_judge", side_effect=RuntimeError("timeout")
-        ):
+        with patch.object(evaluator_module, "_invoke_judge", side_effect=RuntimeError("timeout")):
             scores = evaluator_module.judge_slot_evaluator(
                 output=output_with_publish(),
                 expected_output={"value": [must_expectation()]},
@@ -838,9 +824,7 @@ class MetricsTests(unittest.TestCase):
         item_results = [
             SimpleNamespace(
                 evaluations=[
-                    evaluator_module.Evaluation(
-                        name="judge_slot_applicable", value=0.0
-                    ),
+                    evaluator_module.Evaluation(name="judge_slot_applicable", value=0.0),
                     evaluator_module.Evaluation(name="judge_error", value=1.0),
                 ]
             )
@@ -848,9 +832,7 @@ class MetricsTests(unittest.TestCase):
         scores = metrics.evaluate_metrics(
             item_results=item_results,
             specs=(
-                metrics.MetricSpec(
-                    name="judge_error_count", type="sum", score="judge_error"
-                ),
+                metrics.MetricSpec(name="judge_error_count", type="sum", score="judge_error"),
                 metrics.MetricSpec(
                     name="micro_slot_f1",
                     type="micro_f1",
@@ -859,9 +841,7 @@ class MetricsTests(unittest.TestCase):
                     fn="slot_fn",
                     applicable="slot_applicable",
                 ),
-                metrics.MetricSpec(
-                    name="avg_total_tokens", type="mean", source="usage.total_tokens"
-                ),
+                metrics.MetricSpec(name="avg_total_tokens", type="mean", source="usage.total_tokens"),
             ),
             expected_items=1,
         )
@@ -873,21 +853,19 @@ class MetricsTests(unittest.TestCase):
         self.assertNotIn("avg_total_tokens", values)
 
     def test_source_mean_and_percentile(self) -> None:
-        item_results = [
-            SimpleNamespace(
-                output={"usage": {"total_tokens": value}, "elapsed_seconds": value}
-            )
-            for value in (1.0, 2.0, 3.0, 4.0)
-        ]
+        item_results = [SimpleNamespace(output={"usage": {"total_tokens": value}, "elapsed_seconds": value}) for value in (1.0, 2.0, 3.0, 4.0)]
         scores = metrics.evaluate_metrics(
             item_results=item_results,
             specs=(
-                metrics.MetricSpec(
-                    name="avg_total_tokens", type="mean", source="usage.total_tokens"
-                ),
+                metrics.MetricSpec(name="avg_total_tokens", type="mean", source="usage.total_tokens"),
                 metrics.MetricSpec(
                     name="p95_elapsed_seconds",
                     type="p95",
+                    source="output.elapsed_seconds",
+                ),
+                metrics.MetricSpec(
+                    name="p50_elapsed_seconds",
+                    type="p50",
                     source="output.elapsed_seconds",
                 ),
             ),
@@ -895,7 +873,251 @@ class MetricsTests(unittest.TestCase):
         values = evaluation_values(scores)
         self.assertEqual(values["avg_total_tokens"], 2.5)
         self.assertEqual(values["p95_elapsed_seconds"], 4.0)
+        self.assertEqual(values["p50_elapsed_seconds"], 2.0)
         self.assertEqual(values["p95_elapsed_seconds_applicable"], 1.0)
+
+
+class SklearnClassificationTests(unittest.TestCase):
+    """验证逐样本标签数组和 scikit-learn 分类指标。"""
+
+    @staticmethod
+    def _result(
+        output: dict,
+        expected_output: dict,
+        item_id: str,
+        evaluations: list | None = None,
+    ) -> SimpleNamespace:
+        """构造带 DatasetItem 的样本结果。"""
+        return SimpleNamespace(
+            item=SimpleNamespace(id=item_id, expected_output=expected_output),
+            output=output,
+            evaluations=evaluations or [],
+        )
+
+    def test_rule_slot_counts_preserves_duplicate_slots(self) -> None:
+        gold = [
+            {"category": "查询对象", "text": "患者"},
+            {"category": "查询对象", "text": "患者"},
+        ]
+        predicted = [{"category": "查询对象", "text": "患者"}]
+        self.assertEqual(metrics.rule_slot_counts(gold, predicted), (1, 0, 1))
+
+    def test_rule_slot_classification_uses_label_matrix(self) -> None:
+        expected = {"value": [must_expectation()]}
+        exact = self._result(output_with_publish(), expected, "exact")
+        missing = self._result(
+            {
+                **output_with_publish(),
+                "publish_attempts": [],
+                "published_labels": None,
+            },
+            expected,
+            "missing",
+        )
+        scores = metrics.evaluate_metrics(
+            item_results=[exact, missing],
+            specs=(
+                metrics.MetricSpec(
+                    name="rule_slot_classification",
+                    type="classification",
+                    family="rule_slot",
+                ),
+            ),
+        )
+        values = evaluation_values(scores)
+        self.assertEqual(values["rule_slot_classification_samples"], 2.0)
+        self.assertEqual(values["rule_slot_classification_tp"], 6.0)
+        self.assertEqual(values["rule_slot_classification_fn"], 6.0)
+        self.assertAlmostEqual(values["rule_slot_classification_micro_f1"], 2 / 3)
+        self.assertEqual(values["rule_slot_classification_accuracy"], 0.5)
+        self.assertIn("rule_slot_classification_accuracy_ci_low", values)
+        self.assertEqual(values["rule_slot_classification_roc_auc_applicable"], 0.0)
+
+    def test_rule_slot_classification_reports_mcc_and_kappa(self) -> None:
+        def title_result(title: str, item_id: str) -> SimpleNamespace:
+            expected = {
+                "value": [
+                    {
+                        "kind": "tool_call",
+                        "target": PUBLISH,
+                        "mode": "must",
+                        "arguments": {
+                            "labels": {"query_title": title},
+                            "next_step": "wait_for_user",
+                        },
+                    }
+                ]
+            }
+            output = {"status": "ok", "published_labels": {"query_title": title}}
+            return self._result(output, expected, item_id)
+
+        scores = metrics.evaluate_metrics(
+            item_results=[
+                title_result("主题甲", "first"),
+                title_result("主题乙", "second"),
+            ],
+            specs=(
+                metrics.MetricSpec(
+                    name="slot_matrix",
+                    type="classification",
+                    family="rule_slot",
+                ),
+            ),
+        )
+        values = evaluation_values(scores)
+        self.assertEqual(values["slot_matrix_tn"], 2.0)
+        self.assertEqual(values["slot_matrix_fp"], 0.0)
+        self.assertEqual(values["slot_matrix_fn"], 0.0)
+        self.assertEqual(values["slot_matrix_tp"], 2.0)
+        self.assertEqual(values["slot_matrix_mcc"], 1.0)
+        self.assertEqual(values["slot_matrix_cohen_kappa"], 1.0)
+
+    def test_publish_decision_classification_with_both_classes(self) -> None:
+        must = self._result(
+            output_with_publish(),
+            {"value": [must_expectation()]},
+            "must",
+        )
+        must_not = self._result(
+            {
+                **output_with_publish(),
+                "publish_attempts": [],
+                "published_labels": None,
+            },
+            {"value": [must_not_expectation()]},
+            "must_not",
+        )
+        scores = metrics.evaluate_metrics(
+            item_results=[must, must_not],
+            specs=(
+                metrics.MetricSpec(
+                    name="publish_decision",
+                    type="classification",
+                    family="publish_decision",
+                ),
+            ),
+        )
+        values = evaluation_values(scores)
+        self.assertEqual(values["publish_decision_samples"], 2.0)
+        self.assertEqual(values["publish_decision_accuracy"], 1.0)
+        self.assertEqual(values["publish_decision_tn"], 1.0)
+        self.assertEqual(values["publish_decision_tp"], 1.0)
+        self.assertEqual(values["publish_decision_mcc"], 1.0)
+        self.assertEqual(values["publish_decision_cohen_kappa"], 1.0)
+
+    def test_category_classification_uses_closed_category_space(self) -> None:
+        expected = {
+            "value": [
+                {
+                    "kind": "tool_call",
+                    "target": PUBLISH,
+                    "mode": "must",
+                    "arguments": {
+                        "labels": {
+                            "query_title": "主题",
+                            "query_objects": ["患者"],
+                        },
+                        "next_step": "wait_for_user",
+                    },
+                }
+            ]
+        }
+        result = self._result(
+            {"status": "ok", "published_labels": {"query_title": "主题"}},
+            expected,
+            "category",
+        )
+        scores = metrics.evaluate_metrics(
+            item_results=[result],
+            specs=(
+                metrics.MetricSpec(
+                    name="category",
+                    type="classification",
+                    family="category",
+                ),
+            ),
+        )
+        values = evaluation_values(scores)
+        self.assertEqual(values["category_label_count"], 13.0)
+        self.assertEqual(values["category_tn"], 11.0)
+        self.assertEqual(values["category_fp"], 0.0)
+        self.assertEqual(values["category_fn"], 1.0)
+        self.assertEqual(values["category_tp"], 1.0)
+        self.assertAlmostEqual(values["category_micro_f1"], 2 / 3)
+        self.assertIn("category_mcc", values)
+        self.assertIn("category_cohen_kappa", values)
+
+    def test_judge_slot_classification_reads_match_metadata(self) -> None:
+        expected = {
+            "value": [
+                {
+                    "kind": "tool_call",
+                    "target": PUBLISH,
+                    "mode": "must",
+                    "arguments": {
+                        "labels": {
+                            "query_title": "主题",
+                            "query_type": "明细查询",
+                        },
+                        "next_step": "wait_for_user",
+                    },
+                }
+            ]
+        }
+        result = self._result(
+            {
+                "status": "ok",
+                "published_labels": {
+                    "query_title": "主题",
+                    "query_type": "汇总查询",
+                },
+            },
+            expected,
+            "judge",
+            evaluations=[
+                Evaluation(
+                    name="slot_match_count",
+                    value=1.0,
+                    metadata={
+                        "matches": [{"gold": 0, "predicted": 0}],
+                        "gold_count": 2,
+                        "predicted_count": 2,
+                    },
+                )
+            ],
+        )
+        scores = metrics.evaluate_metrics(
+            item_results=[result],
+            specs=(
+                metrics.MetricSpec(
+                    name="judge_slot_classification",
+                    type="classification",
+                    family="slot",
+                ),
+            ),
+        )
+        values = evaluation_values(scores)
+        self.assertEqual(values["judge_slot_classification_decisions"], 3.0)
+        self.assertEqual(values["judge_slot_classification_tp"], 1.0)
+        self.assertEqual(values["judge_slot_classification_fp"], 1.0)
+        self.assertEqual(values["judge_slot_classification_fn"], 1.0)
+        self.assertAlmostEqual(values["judge_slot_classification_micro_f1"], 0.5)
+        self.assertEqual(values["judge_slot_classification_mcc_applicable"], 0.0)
+
+    def test_roc_auc_uses_scores_when_available(self) -> None:
+        data = metrics.ClassificationData(
+            y_true=np.array([[1], [0], [1], [0]]),
+            y_pred=np.array([[1], [0], [1], [0]]),
+            average="binary",
+            unit="samples",
+            accuracy=True,
+            macro=True,
+            mcc=True,
+            roc_auc_scores=np.array([[0.9], [0.1], [0.8], [0.2]]),
+        )
+        values = evaluation_values(metrics._classification_evaluations("scored", data))
+        self.assertEqual(values["scored_roc_auc_applicable"], 1.0)
+        self.assertEqual(values["scored_roc_auc"], 1.0)
 
 
 class DatasetTests(unittest.TestCase):
@@ -925,9 +1147,7 @@ class DatasetTests(unittest.TestCase):
         self.assertIsNone(runner._dataset_version(no_version, None, None))
 
     def test_select_items_by_id_and_limit(self) -> None:
-        dataset = SimpleNamespace(
-            items=[SimpleNamespace(id=f"id-{i}") for i in range(5)]
-        )
+        dataset = SimpleNamespace(items=[SimpleNamespace(id=f"id-{i}") for i in range(5)])
         self.assertEqual(
             [item.id for item in runner._select_items(dataset, ["id-2"], None)],
             ["id-2"],
@@ -946,9 +1166,7 @@ class DatasetTests(unittest.TestCase):
             )
             for local in MASTER_DATASET.items
         ]
-        runner._verify_remote_dataset(
-            SimpleNamespace(items=remote_items), MASTER_DATASET
-        )
+        runner._verify_remote_dataset(SimpleNamespace(items=remote_items), MASTER_DATASET)
 
     def test_changed_remote_gold_raises(self) -> None:
         remote_items = [
@@ -962,9 +1180,7 @@ class DatasetTests(unittest.TestCase):
         ]
         remote_items[0].expected_output = {"value": []}
         with self.assertRaises(ValueError):
-            runner._verify_remote_dataset(
-                SimpleNamespace(items=remote_items), MASTER_DATASET
-            )
+            runner._verify_remote_dataset(SimpleNamespace(items=remote_items), MASTER_DATASET)
 
     def test_extract_slots_covers_all_categories(self) -> None:
         labels = {
@@ -1012,9 +1228,7 @@ class MainWiringTests(unittest.TestCase):
     class FakeDataset:
         """记录实验参数，并使用真实 SDK 类型返回指定样本结果。"""
 
-        def __init__(
-            self, items: list[SimpleNamespace], outputs: list[object] | None = None
-        ) -> None:
+        def __init__(self, items: list[SimpleNamespace], outputs: list[object] | None = None) -> None:
             """配置实验输入和模拟返回的 task 输出。
 
             Args:
@@ -1047,16 +1261,12 @@ class MainWiringTests(unittest.TestCase):
                     ExperimentItemResult(
                         item=item,
                         output=output,
-                        evaluations=[
-                            Evaluation(name="publish_call_correct", value=0.0)
-                        ],
+                        evaluations=[Evaluation(name="publish_call_correct", value=0.0)],
                         trace_id="eval-trace",
                     )
                     for item, output in zip(self.items, outputs)
                 ],
-                run_evaluations=[
-                    Evaluation(name="run_publish_call_accuracy", value=0.0)
-                ],
+                run_evaluations=[Evaluation(name="run_publish_call_accuracy", value=0.0)],
                 experiment_id="experiment-test",
                 experiment_url="http://langfuse.test/experiments/experiment-test",
             )
@@ -1105,9 +1315,7 @@ class MainWiringTests(unittest.TestCase):
         self.config_path.write_text(self._config_text(), encoding="utf-8")
         self.no_version_path = Path(self._temp_dir.name) / "no_version.yml"
         self.no_version_path.write_text(
-            self._config_text().replace(
-                '  langfuse_version: "2026-11-13T00:00:00Z"\n', ""
-            ),
+            self._config_text().replace('  langfuse_version: "2026-11-13T00:00:00Z"\n', ""),
             encoding="utf-8",
         )
 
@@ -1244,18 +1452,14 @@ experiments:
             )
 
         self.assertEqual(exit_code, 0)
-        self.assertIn(
-            "[URL] http://langfuse.test/experiments/experiment-test", stdout.getvalue()
-        )
+        self.assertIn("[URL] http://langfuse.test/experiments/experiment-test", stdout.getvalue())
         self.assertTrue(client.flushed)
         self.assertTrue(self.FakeGatewayClient.instances[0].closed)
         self.assertEqual(client.requested[0], MASTER_LANGFUSE_NAME)
         self.assertEqual(len(dataset.calls), 1)
         call = dataset.calls[0]
         self.assertEqual(call["name"], call["run_name"])
-        self.assertRegex(
-            call["run_name"], r"^intent-have-prompt-eval-task-\d{8}-\d{4}$"
-        )
+        self.assertRegex(call["run_name"], r"^intent-have-prompt-eval-task-\d{8}-\d{4}$")
         self.assertEqual(call["metadata"]["sample_count"], 1)
         self.assertEqual(call["metadata"]["run_label"], "wiring")
         self.assertEqual(call["metadata"]["trace_coverage"], "output_only")
@@ -1264,21 +1468,17 @@ experiments:
         self.assertEqual(len(call["evaluators"]), 6)
         self.assertEqual(call["run_evaluators"][0].keywords["expected_items"], 1)
         self.assertFalse(call["run_evaluators"][0].keywords["judge_configured"])
-        self.assertEqual(
-            self.FakeGatewayClient.instances[0].base_url, "http://gateway.test"
-        )
-        report_dir = (
-            Path(self._temp_dir.name)
-            / "reports"
-            / "intent-have-prompt-eval-task-wiring"
-        )
+        self.assertEqual(self.FakeGatewayClient.instances[0].base_url, "http://gateway.test")
+        report_dir = Path(self._temp_dir.name) / "reports" / "intent-have-prompt-eval-task-wiring"
         for name in ("report.md", "metrics.json", "manifest.json", "cases.jsonl"):
             self.assertTrue((report_dir / name).is_file(), name)
-        manifest = json.loads(
-            (report_dir / "manifest.json").read_text(encoding="utf-8")
-        )
+        manifest = json.loads((report_dir / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["settings"]["concurrency"], 1)
         self.assertIn("langfuse_sdk", manifest["framework"])
+        report = (report_dir / "report.md").read_text(encoding="utf-8")
+        self.assertIn("## 3. 五大评测维度汇总", report)
+        self.assertIn("## 4. 分维度指标明细", report)
+        self.assertNotIn("## Run scores", report)
 
     def test_main_returns_failure_after_submitting_failed_or_incomplete_results(
         self,
@@ -1326,18 +1526,12 @@ experiments:
                 self.assertTrue(self.FakeGatewayClient.instances[0].closed)
 
     def test_main_requires_dataset_version(self) -> None:
-        self.assertEqual(
-            runner.main([*self._config_args(), "--no-judge", "--dry-run"]), 0
-        )
+        self.assertEqual(runner.main([*self._config_args(), "--no-judge", "--dry-run"]), 0)
         with (
-            patch.object(
-                runner, "get_client", return_value=self.FakeLangfuseClient(None)
-            ),
+            patch.object(runner, "get_client", return_value=self.FakeLangfuseClient(None)),
             patch.object(runner.langfuse_sdk, "__version__", "5.2.0"),
         ):
-            exit_code = runner.main(
-                [*self._config_args(self.no_version_path), "--no-judge"]
-            )
+            exit_code = runner.main([*self._config_args(self.no_version_path), "--no-judge"])
         self.assertEqual(exit_code, 2)
 
     def test_explicit_judge_evaluator_requires_judge(self) -> None:
@@ -1345,6 +1539,36 @@ experiments:
         experiment = replace(config.experiments[0], evaluators=("judge_slot",))
         with self.assertRaises(ValueError):
             runner._build_evaluators(config, experiment, None)
+
+    def _classification_config(self, family: str) -> Path:
+        """写入带分类指标的临时配置。"""
+        text = self._config_text().replace(
+            "metrics:\n",
+            (f"metrics:\n  - name: rule_slot_classification\n    type: classification\n    family: {family}\n"),
+        )
+        path = Path(self._temp_dir.name) / f"classification-{family}.yml"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_config_accepts_classification_metric(self) -> None:
+        config = runner.load_eval_config(self._classification_config("rule_slot"))
+        spec = config.metrics["rule_slot_classification"]
+        self.assertEqual(spec.type, "classification")
+        self.assertEqual(spec.family, "rule_slot")
+
+    def test_config_rejects_unknown_classification_family(self) -> None:
+        with self.assertRaises(ValueError):
+            runner.load_eval_config(self._classification_config("unknown"))
+
+    def test_classification_metric_requires_emitted_scores(self) -> None:
+        config = runner.load_eval_config(self._classification_config("rule_slot"))
+        experiment = replace(
+            config.experiments[0],
+            metrics=("rule_slot_classification",),
+            evaluators=("publish_call",),
+        )
+        with self.assertRaises(ValueError):
+            runner._resolve_metrics(config, experiment, {"publish_call_applicable"})
 
 
 class EnvFilePrecedenceTests(unittest.TestCase):

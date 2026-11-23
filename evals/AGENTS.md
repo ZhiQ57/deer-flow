@@ -362,10 +362,12 @@ Trace 覆盖模式：
 - Langfuse 的 N/A 语义：`ScoreBody.value` 不接受 `None`；用 `{metric}_applicable=0/1` 标记适用性，仅在适用时发布数值 Score，真实 0 必须保留。
 - 失败调用进入调用数与错误率分母；报告同时给出每项指标的适用数、有效数、失败数。
 - 证据分层：`agent_visible`（Agent 实际看到的反馈）与 `offline_validation`（评测端隐藏执行）分开记录，不能把离线耗时算作 Agent 延迟。
+- 槽位匹配保留逐样本标签矩阵（类别 + 规范化文本 + 出现序号），整次实验的 micro/macro 指标由矩阵计算，不汇总手写计数。
 
 ### 5.3 环境
 
-- Windows 使用 PowerShell；Python 用 `backend/.venv/Scripts/python.exe -X utf8 -B` 或独立 uv 环境。
+- 评测使用 `evals/` 下独立的 uv 项目：`uv sync --project evals` 创建 `evals/.venv`；运行 `uv run --project evals python ...`。在仓库根目录测试用 `uv run --project evals pytest evals/task/process/intent_evals/scripts`，或在 `evals/` 下执行 `uv run pytest`。评测依赖只写在 `evals/pyproject.toml`，不写进 `backend/`。
+- 分类指标统一走 scikit-learn（`f1_score`、`precision_score`、`recall_score`、`matthews_corrcoef`、`cohen_kappa_score`、`confusion_matrix`）；比例置信区间用 scipy 的 Wilson 区间。ROC-AUC 只在有连续置信度时发布，硬标签输出必须写 `*_roc_auc_applicable=0`。
 - 真实联调前先启动 Gateway（`make dev`，8001）；固定模型、Prompt、Skill、工具定义版本。
 - Langfuse 凭据通过环境变量注入：`LANGFUSE_TRACING=true`、`LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_BASE_URL`。DeerFlow 已在 graph 根节点接入 Langfuse tracing（由 `LANGFUSE_TRACING` 启用），评测侧读取同一批 Trace，不另建观测体系。
 - 评测用 MCP 配置放 `evals/mcp_extensions.json`；凭据只写环境变量引用（如 `$VFSSQL_OAUTH_CLIENT_SECRET`），不写明文。
@@ -402,6 +404,8 @@ raw/               # 原始轨迹/响应（大体积、含敏感信息时不入�
 ```
 
 报告必须区分：首版/最终版、主集/专项、frozen/live、不同 `intent_revision`、不同难度；给出适用数、有效数、失败数，不静默丢弃样本。
+
+`report.md` 按 FC/PQ/EC/RS/EA 五个维度及 `metadata.eval_dimensions` 子维度组织：实验概览、核心结论、维度汇总、分维度指标明细、分类指标、任务汇总、失败样本、结论与限制。表格带适用数与分母；N/A 不写成 0；没有独立 run 级指标的 RS/EA 结果标注“派生”。
 
 ### 6.3 迭代
 

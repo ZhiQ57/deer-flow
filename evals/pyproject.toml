@@ -1,0 +1,34 @@
+[project]
+name = "deer-flow-evals"
+version = "0.1.0"
+description = "DeerFlow DataAgent evaluation workspace"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.28.0",
+    "jsonschema>=4.26.0",
+    "langfuse>=5.2.0",
+    "numpy>=2.0",
+    "pyyaml>=6.0",
+    "scikit-learn>=1.5",
+    "scipy>=1.13",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-subtests>=0.14",
+    "ruff>=0.14",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["task/process/intent_evals/scripts"]
+
+[tool.ruff]
+line-length = 240
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

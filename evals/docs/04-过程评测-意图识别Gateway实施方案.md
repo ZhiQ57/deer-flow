@@ -266,7 +266,7 @@ A/B 按 canonical case、目标轮、输入条件和 repeat 配对，固定或�
 | 意图样本驱动 | 允许输入、目标轮和消息水位、预定用户回复、工具批次静态断点与空输入续跑 |
 | 服务版本清单 | 被测 Gateway 的部署版本、变体及实际生效配置；服务端通用追踪或变体扩展随服务维护 |
 | evaluator.py | 对冻结预测与证据评分、调用独立 Judge；不执行被测 Agent；注册表声明各类型的产出评分 |
-| metrics.py | 按配置的 `MetricSpec` 汇总 `mean`、`sum`、`micro_f1`、`p50`、`p95`，保留适用分母与缺失样本对账 |
+| metrics.py | 把槽位匹配转成逐样本标签矩阵，交给 scikit-learn 计算 Precision、Recall、F1、MCC、Cohen's kappa、混淆矩阵和 ROC-AUC（有连续置信度时）；按 `MetricSpec` 汇总 `mean`、`sum`、`micro_f1`、`p50`、`p95`、`classification`，保留适用分母与缺失样本对账 |
 | test_run_intent_evals.py | 离线覆盖 SSE、断点续跑、澄清协议、评分分母、Judge 失败和配置驱动接线 |
 | 数据/报告工具 | 版本与远端内容校验、manifest、逐样本记录及报告 |
 
@@ -284,20 +284,23 @@ A/B 按 canonical case、目标轮、输入条件和 repeat 配对，固定或�
 | `judge_configs` | Judge 开关、Prompt 文件、模型列表 |
 | `experiments` | 实验名、数据集/子集、harness、Judge、可选评估器/指标白名单与参数覆盖 |
 
-配置加载器在启动前解析相对路径和 `${ENV_VAR}` 凭据引用，并校验评估器类型、指标依赖、数据集与 harness 引用。Judge Prompt 从 `scripts/prompts/judge_prompt.md` 读取；空文件或缺失时直接失败。脚本按 `experiment × dataset × harness` 生成运行单元，每个单元在 `settings.output` 下写出 `report.md`、`metrics.json`、`manifest.json` 和 `cases.jsonl`，不包含查询文本、Gold 和原始轨迹。
+配置加载器在启动前解析相对路径和 `${ENV_VAR}` 凭据引用，并校验评估器类型、指标依赖、数据集与 harness 引用。Judge Prompt 从 `scripts/prompts/judge_prompt.md` 读取；空文件或缺失时直接失败。脚本按 `experiment × dataset × harness` 生成运行单元，每个单元在 `settings.output` 下写出 `report.md`、`metrics.json`、`manifest.json` 和 `cases.jsonl`，不包含查询文本、Gold 和原始轨迹。`report.md` 按 FC/PQ/EC/RS/EA 五个维度及数据集子维度输出概览、核心结论、维度汇总、指标明细、分类指标、任务汇总、失败样本和结论；每张指标表带适用数与分母，N/A 不写成 0，RS/EA 的派生结果明确标注“派生”。
 
 常用命令：
 
 ```bash
+# 同步评测依赖（evals/.venv）
+uv sync --project evals
+
 # 只校验配置与本地数据，不访问外部服务
-python evals/task/process/intent_evals/scripts/run_intent_evals.py --dry-run
+uv run --project evals python evals/task/process/intent_evals/scripts/run_intent_evals.py --dry-run
 
 # 跑启用中的实验；数据集快照时间已写入配置
-python evals/task/process/intent_evals/scripts/run_intent_evals.py
+uv run --project evals python evals/task/process/intent_evals/scripts/run_intent_evals.py
 
 # 冒烟或只跑指定实验
-python evals/task/process/intent_evals/scripts/run_intent_evals.py --limit 1 --run-label smoke
-python evals/task/process/intent_evals/scripts/run_intent_evals.py --experiment data-agent-intent-have-prompt-eval-task --no-judge
+uv run --project evals python evals/task/process/intent_evals/scripts/run_intent_evals.py --limit 1 --run-label smoke
+uv run --project evals python evals/task/process/intent_evals/scripts/run_intent_evals.py --experiment data-agent-intent-have-prompt-eval-task --no-judge
 ```
 
 `--gateway-url` 可覆盖 harness 地址；`--experiment`、`--harness`、`--dataset`、`--item-id` 用于缩小实验范围。`--dataset-version` 仍可覆盖配置中的快照时间。
@@ -320,6 +323,23 @@ Langfuse 页面展示的 Experiments 名称由实验配置的 `name`、运行日
 - 此前实验数据已删除；误写到 Claude Code Trace 项目的 `data-agent-intent-have-prompt-eval-task-20261119-7262` 按用户要求暂时保留，当前有效实验为上述 DataAgent 条目。
 
 Trace 覆盖仍为 `output_only`：task output 中的 `trace_id` 是 Langfuse experiment item 的根 observation，Gateway 侧 LLM/工具 Trace 属于另一个进程，本记录不声称二者存在父子关联。
+
+### 11.3 专业分类指标口径
+
+整次实验不再汇总手写 TP/FP/FN 公式，而是先把逐样本结果构造成标签数组，再调用 scikit-learn：
+
+| 指标族 | 逐样本数组 | 标签空间 | 发布指标 |
+| --- | --- | --- | --- |
+| `rule_slot` | `(样本 × 标签)` 多标签指示矩阵；标签为 `(类别, 规范化文本, 出现序号)` | 数据集内闭合；重复槽位按出现序号保留 | micro/macro Precision、Recall、F1，子集准确率，MCC，Cohen's kappa，TN/FP/FN/TP，95% Wilson 区间 |
+| `category` | `(样本 × 13 类)` 多标签指示矩阵 | 固定 13 个槽位类别，闭合 | 同上；衡量“是否识别出正确的意图类别” |
+| `publish_decision` | `(样本 × 1)` 二分类数组 | must/must_not，闭合 | Precision、Recall、F1（统一发布为 `*_micro_*`，二分类时与普通 P/R/F1 相同）、准确率、MCC、Cohen's kappa、TN/FP/FN/TP |
+| `slot` | 逐槽位二分类决策数组（TP、FP、FN 各一条） | Judge 语义匹配，开放 | micro Precision、Recall、F1，TN/FP/FN/TP；不发布 MCC/kappa（没有可定义的真负例） |
+
+- `rule_slot` 的“真负例”是某个标签在某个样本的 Gold 和预测中都不存在；因此 MCC/kappa 依赖数据集标签词表，报告必须同时给出标签数、Gold 正例数和预测正例数，不能跨数据集直接比较。
+- `slot` 的 Judge 匹配只保留索引元数据（`slot_match_count.metadata.matches`），不把 Gold 文本写进 Score；整次实验从元数据重建逐槽位决策数组。
+- ROC-AUC 需要连续置信度。当前 Gateway 输出 `published_labels` 是硬标签，没有概率或分数，因此各指标族发布 `*_roc_auc_applicable=0` 并在 comment 说明原因；`metrics.py` 已保留 `roc_auc_scores` 参数，接入 score/probability 后自动发布真实 `*_roc_auc`。
+- 比例类指标（子集准确率、二分类准确率）用 scipy `binomtest(...).proportion_ci(method="wilson")` 给出 95% 区间；F1 等非比例指标不伪造区间。
+- 实验环境独立在 `evals/`：`uv sync --project evals` 创建 `evals/.venv`，依赖记录在 `evals/pyproject.toml` 和 `evals/uv.lock`，不写入 `backend/`。报告的 `manifest.json` 记录 `langfuse`、`scikit-learn`、`scipy`、`numpy` 实际版本。
 
 ### 阶段一：合同、数据与最新版环境
 
