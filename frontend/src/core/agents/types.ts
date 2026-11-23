@@ -8,7 +8,7 @@ export interface AgentModelSettings {
 export type ReasoningEffort = "low" | "medium" | "high";
 
 export interface ServiceAbilityMetadata {
-  type: "data_query" | string;
+  type: "data-agent" | string;
   version: number;
   enabled?: boolean;
   enable_sql_rag?: boolean;

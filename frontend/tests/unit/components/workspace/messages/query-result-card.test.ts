@@ -3,13 +3,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { QueryResultCard } from "@/components/workspace/messages/query-result-card";
-import type { QuerySqlResultArtifact } from "@/core/messages/data-query";
+import type { QuerySqlResultArtifact } from "@/core/messages/data-agent";
 
 it("renders validated SQL and successful rows", () => {
   const artifact: QuerySqlResultArtifact = {
     version: 1,
-    kind: "data_query_sql_result",
-    service_name: "data_query",
+    kind: "data-agent_sql_result",
+    service_name: "data-agent",
     snapshot_id: "sha256:snapshot",
     data_source_id: "sales-pg",
     validation: {
@@ -48,8 +48,8 @@ it("renders validated SQL and successful rows", () => {
 it("renders the database primary error from the SQL result artifact", () => {
   const artifact: QuerySqlResultArtifact = {
     version: 1,
-    kind: "data_query_sql_result",
-    service_name: "data_query",
+    kind: "data-agent_sql_result",
+    service_name: "data-agent",
     snapshot_id: "sha256:snapshot",
     data_source_id: "sales-mysql",
     validation: {

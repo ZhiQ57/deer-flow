@@ -523,7 +523,7 @@ export default function AgentChatPage() {
           agentName={agent_name}
           browserEnabled={browserEnabled}
           sqlExecutionEnabled={
-            agent?.service_ability?.type === "data_query" &&
+            agent?.service_ability?.type === "data-agent" &&
             agent.service_ability.sql_execution_enabled === true
           }
           threadId={threadId}

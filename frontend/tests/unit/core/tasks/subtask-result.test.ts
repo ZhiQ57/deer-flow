@@ -99,7 +99,7 @@ describe("parseSubtaskResult", () => {
   it("summarizes internal DataAgent JSON instead of exposing raw subtask text", () => {
     expect(
       sanitizeSubtaskDisplayText(
-        '{"version":1,"kind":"data_query_sql_response","validation":{"status":"pending"}}',
+        '{"version":1,"kind":"data-agent_sql_response","validation":{"status":"pending"}}',
       ),
     ).toBe("SQL 子任务返回了未完成的内部响应，已隐藏协议内容。");
     expect(
@@ -108,7 +108,8 @@ describe("parseSubtaskResult", () => {
       ),
     ).toEqual({
       status: "failed",
-      error: "SQL 子任务返回格式不符合 DataAgent 合同（SQL_SUBAGENT_CONTRACT_INVALID）",
+      error:
+        "SQL 子任务返回格式不符合 DataAgent 合同（SQL_SUBAGENT_CONTRACT_INVALID）",
     });
   });
 });

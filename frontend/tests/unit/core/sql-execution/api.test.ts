@@ -110,7 +110,7 @@ describe("executeSql", () => {
     mockedFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          detail: "Agent does not enable data_query SQL execution",
+          detail: "Agent does not enable data-agent SQL execution",
         }),
         {
           status: 403,
@@ -124,6 +124,6 @@ describe("executeSql", () => {
         agentName: "lead-agent",
         sql: "SELECT 1",
       }),
-    ).rejects.toThrow("Agent does not enable data_query SQL execution");
+    ).rejects.toThrow("Agent does not enable data-agent SQL execution");
   });
 });

@@ -15,9 +15,9 @@ import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
 import { zhCN } from "@/core/i18n/locales/zh-CN";
 import {
-  parseDataQueryLabelsArtifact,
+  parseDataAgentLabelsArtifact,
   type QueryIntentArtifact,
-} from "@/core/messages/data-query";
+} from "@/core/messages/data-agent";
 
 import { queryIntentArtifact } from "../../../fixtures/query-intent";
 
@@ -65,7 +65,7 @@ function detail(title: string) {
 }
 
 function legacyArtifact(): QueryIntentArtifact {
-  const parsed = parseDataQueryLabelsArtifact({
+  const parsed = parseDataAgentLabelsArtifact({
     intent: "ranking",
     summary: "查询华东销售额最高的商品",
     labels: [
@@ -152,7 +152,7 @@ describe("QueryIntentCard", () => {
     ["stop", "等待用户输入"],
     ["auto", "自动继续"],
   ])("renders historical next_step %s as %s", (nextStep, label) => {
-    const parsed = parseDataQueryLabelsArtifact({
+    const parsed = parseDataAgentLabelsArtifact({
       ...queryIntentArtifact(),
       next_step: nextStep,
     });
@@ -163,7 +163,7 @@ describe("QueryIntentCard", () => {
   });
 
   it("shows unspecified data without implying unrestricted filters or invented formats", () => {
-    const artifact = parseDataQueryLabelsArtifact({
+    const artifact = parseDataAgentLabelsArtifact({
       ...queryIntentArtifact(),
       summary: null,
       labels: { query_title: "患者明细" },

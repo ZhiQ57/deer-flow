@@ -244,7 +244,7 @@ A 是完整生产 DataAgent Prompt；B 的研究目标是在同一生产执行�
 
 B 需要按正常服务发布方式提供可追溯的部署版本或受支持配置。不能只修改 Agent SOUL：DataAgent runtime middleware 会替换原 SOUL 并追加包内业务提示词，资源也带进程缓存。若采用扩展实现 B，可在服务端通过已有 `MODEL_PHYSICAL` placement 仅移除目标层，随服务部署并记录版本；评测端不加载该扩展。目标层不匹配或扩展失败时，该 B 运行必须失败，不能静默回到 A。
 
-依据：[运行时提示词](../../backend/packages/extensions/data_agent/middlewares/runtime_middleware.py#L32)、[placement 保证](../../backend/packages/extension-api/deerflow_extension_api/placement.py#L26)。服务插件配置继续由操作方控制，不放进 API 可写的 extensions_config.json。
+依据：[运行时提示词](../../backend/packages/extensions/data_agent/agents/middlewares/runtime_middleware.py#L32)、[placement 保证](../../backend/packages/extension-api/deerflow_extension_api/placement.py#L26)。服务插件配置继续由操作方控制，不放进 API 可写的 extensions_config.json。
 
 从服务原生 Trace 或部署证据核对实际送到 provider 的 Prompt/工具 Schema，确认只有目标层变化。不同变体隔离服务配置、memory 和持久化状态；逐次部署对照时记录对应发布版本，避免缓存及共享状态污染。
 

@@ -195,7 +195,7 @@ test("displays identified label events once, replaces them with durable messages
     { wrapper, initialProps: { threadId: "intent-thread" } },
   );
   const event = {
-    type: "data_query_labels",
+    type: "data-agent_labels",
     message_id: "query-labels:labels-1",
     tool_call_id: "labels-1",
     labels: queryIntentArtifact(),

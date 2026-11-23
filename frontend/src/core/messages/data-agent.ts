@@ -68,8 +68,8 @@ export type QueryIntentArtifact = {
 
 export type QuerySqlResultArtifact = {
   version: 1;
-  kind: "data_query_sql_result";
-  service_name: "data_query";
+  kind: "data-agent_sql_result";
+  service_name: "data-agent";
   snapshot_id: string;
   data_source_id: string;
   validation: {
@@ -136,15 +136,15 @@ const SQL_EXECUTION_ERROR_CODES = new Set([
   "SQL_EXECUTION_ALREADY_ATTEMPTED",
 ]);
 
-const DATA_QUERY_INTERNAL_KINDS = new Set([
-  "data_query_labels",
-  "data_query_review_response",
-  "data_query_sql_request",
-  "data_query_sql_response",
-  "data_query_sql_result",
+const DATA_AGENT_INTERNAL_KINDS = new Set([
+  "data-agent_labels",
+  "data-agent_review_response",
+  "data-agent_sql_request",
+  "data-agent_sql_response",
+  "data-agent_sql_result",
 ]);
 
-const DATA_QUERY_INTERNAL_ERROR_LABELS: Record<string, string> = {
+const DATA_AGENT_INTERNAL_ERROR_LABELS: Record<string, string> = {
   SQL_STAGE_NOT_APPROVED: "SQL 阶段尚未获得查询意图确认",
   SQL_SUBAGENT_FAILED: "SQL 子任务执行失败",
   SQL_SUBAGENT_CONTRACT_INVALID: "SQL 子任务返回格式不符合 DataAgent 合同",
@@ -190,15 +190,15 @@ function looksLikeEntityExtractPayload(
   );
 }
 
-export function formatDataQueryInternalErrorCode(
+export function formatDataAgentInternalErrorCode(
   errorCode: string,
 ): string | null {
   if (!errorCode.startsWith("SQL_")) return null;
-  const label = DATA_QUERY_INTERNAL_ERROR_LABELS[errorCode] ?? "SQL 子任务失败";
+  const label = DATA_AGENT_INTERNAL_ERROR_LABELS[errorCode] ?? "SQL 子任务失败";
   return `${label}（${errorCode}）`;
 }
 
-export function summarizeDataQueryInternalPayloadText(
+export function summarizeDataAgentInternalPayloadText(
   text: string,
 ): string | null {
   const payload = parseJsonRecordText(text);
@@ -211,7 +211,7 @@ export function summarizeDataQueryInternalPayloadText(
     typeof errorCode === "string" &&
     errorCode.startsWith("SQL_")
   ) {
-    return formatDataQueryInternalErrorCode(errorCode);
+    return formatDataAgentInternalErrorCode(errorCode);
   }
 
   if (looksLikeEntityExtractPayload(payload)) {
@@ -229,7 +229,7 @@ export function summarizeDataQueryInternalPayloadText(
       const rawError = payload.error;
       if (typeof rawError === "string" && rawError.trim()) {
         const summary =
-          formatDataQueryInternalErrorCode(rawError.trim()) ?? rawError.trim();
+          formatDataAgentInternalErrorCode(rawError.trim()) ?? rawError.trim();
         return `内部工具执行失败，已隐藏协议内容。${summary ? `(${summary})` : ""}`;
       }
       return "内部工具执行失败，已隐藏协议内容。";
@@ -241,29 +241,29 @@ export function summarizeDataQueryInternalPayloadText(
   if (
     payload.version !== 1 ||
     typeof kind !== "string" ||
-    !DATA_QUERY_INTERNAL_KINDS.has(kind)
+    !DATA_AGENT_INTERNAL_KINDS.has(kind)
   ) {
     return null;
   }
 
   switch (kind) {
-    case "data_query_labels":
+    case "data-agent_labels":
       return "查询意图已转为标签卡片展示。";
-    case "data_query_review_response":
+    case "data-agent_review_response":
       return "查询意图确认已记录。";
-    case "data_query_sql_result":
+    case "data-agent_sql_result":
       return "SQL 查询结果已转为结构化卡片展示。";
-    case "data_query_sql_response":
+    case "data-agent_sql_response":
       return "SQL 子任务返回了未完成的内部响应，已隐藏协议内容。";
-    case "data_query_sql_request":
+    case "data-agent_sql_request":
       return "SQL 子任务请求已提交，已隐藏内部协议内容。";
     default:
       return "DataAgent 内部协议内容已隐藏。";
   }
 }
 
-export function isDataQueryInternalPayloadText(text: string): boolean {
-  return summarizeDataQueryInternalPayloadText(text) !== null;
+export function isDataAgentInternalPayloadText(text: string): boolean {
+  return summarizeDataAgentInternalPayloadText(text) !== null;
 }
 
 export function formatQueryIntentLabel(intent: string): string {
@@ -433,7 +433,7 @@ function parseStructuredLabels(value: unknown): QueryIntentLabels | null {
   };
 }
 
-export function parseDataQueryLabelsArtifact(
+export function parseDataAgentLabelsArtifact(
   value: unknown,
 ): QueryIntentArtifact | null {
   if (!isRecord(value) || !isBoundedString(value.intent, 100)) return null;
@@ -472,7 +472,7 @@ export function parseDataQueryLabelsArtifact(
  * `stop`/`auto` values are normalized, and missing or unknown values display
  * waiting for user input.
  */
-export function parseDataQueryLabelsContent(
+export function parseDataAgentLabelsContent(
   value: unknown,
 ): { ok: true; next_step: QueryIntentNextStep } | null {
   let payload: unknown = value;
@@ -486,16 +486,16 @@ export function parseDataQueryLabelsContent(
   };
 }
 
-export function parseDataQueryLabelsEvent(
+export function parseDataAgentLabelsEvent(
   event: unknown,
 ): QueryIntentArtifact | null {
-  if (!isRecord(event) || event.type !== "data_query_labels") return null;
-  return parseDataQueryLabelsArtifact(event.labels);
+  if (!isRecord(event) || event.type !== "data-agent_labels") return null;
+  return parseDataAgentLabelsArtifact(event.labels);
 }
 
 /** Give a live event the identity of its eventual persisted ToolMessage. */
-export function dataQueryLabelsEventMessage(event: unknown): Message | null {
-  const artifact = parseDataQueryLabelsEvent(event);
+export function dataAgentLabelsEventMessage(event: unknown): Message | null {
+  const artifact = parseDataAgentLabelsEvent(event);
   if (
     !artifact ||
     !isRecord(event) ||
@@ -515,7 +515,7 @@ export function dataQueryLabelsEventMessage(event: unknown): Message | null {
 }
 
 /** Overlay live labels without writing synthetic messages into the SDK manager. */
-export function mergeDataQueryLabelsMessages(
+export function mergeDataAgentLabelsMessages(
   messages: Message[],
   liveLabels: Message[],
 ): Message[] {
@@ -556,7 +556,7 @@ export function mergeDataQueryLabelsMessages(
   return [...merged, ...pending.values()];
 }
 
-export function extractDataQueryLabelsArtifact(
+export function extractDataAgentLabelsArtifact(
   message: Message,
 ): QueryIntentArtifact | null {
   if (
@@ -565,18 +565,18 @@ export function extractDataQueryLabelsArtifact(
       message.name !== "publish_query_labels")
   )
     return null;
-  return parseDataQueryLabelsArtifact(readMessageArtifact(message));
+  return parseDataAgentLabelsArtifact(readMessageArtifact(message));
 }
 
-export function isDataQueryLabelsToolMessage(message: Message): boolean {
-  return extractDataQueryLabelsArtifact(message) !== null;
+export function isDataAgentLabelsToolMessage(message: Message): boolean {
+  return extractDataAgentLabelsArtifact(message) !== null;
 }
 
-export function findLatestDataQueryIntentMessage(messages: Message[]) {
+export function findLatestDataAgentIntentMessage(messages: Message[]) {
   return (
     [...messages]
       .reverse()
-      .find((message) => extractDataQueryLabelsArtifact(message) !== null) ??
+      .find((message) => extractDataAgentLabelsArtifact(message) !== null) ??
     null
   );
 }
@@ -700,14 +700,14 @@ export function buildIntentRevisionRequest(
   ].join("\n");
 }
 
-export function parseDataQuerySqlResultArtifact(
+export function parseDataAgentSqlResultArtifact(
   value: unknown,
 ): QuerySqlResultArtifact | null {
   if (!isRecord(value)) return null;
   if (
     value.version !== 1 ||
-    value.kind !== "data_query_sql_result" ||
-    value.service_name !== "data_query" ||
+    value.kind !== "data-agent_sql_result" ||
+    value.service_name !== "data-agent" ||
     !isBoundedString(value.snapshot_id, 200) ||
     !isBoundedString(value.data_source_id, 128) ||
     !isRecord(value.validation) ||
@@ -858,8 +858,8 @@ export function parseDataQuerySqlResultArtifact(
   }
   return {
     version: 1,
-    kind: "data_query_sql_result",
-    service_name: "data_query",
+    kind: "data-agent_sql_result",
+    service_name: "data-agent",
     snapshot_id: value.snapshot_id,
     data_source_id: value.data_source_id,
     validation: {
@@ -875,13 +875,13 @@ export function parseDataQuerySqlResultArtifact(
   };
 }
 
-export function extractDataQuerySqlResultArtifact(
+export function extractDataAgentSqlResultArtifact(
   message: Message,
 ): QuerySqlResultArtifact | null {
   if (message.type !== "tool" || message.name !== "task") return null;
-  return parseDataQuerySqlResultArtifact(readMessageArtifact(message));
+  return parseDataAgentSqlResultArtifact(readMessageArtifact(message));
 }
 
-export function isDataQuerySqlResultToolMessage(message: Message): boolean {
-  return extractDataQuerySqlResultArtifact(message) !== null;
+export function isDataAgentSqlResultToolMessage(message: Message): boolean {
+  return extractDataAgentSqlResultArtifact(message) !== null;
 }

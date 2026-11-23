@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "deer-flow/data-query/sql-subagent.v1",
-  "title": "DataQuerySqlSubagentResultV1",
+  "$id": "deer-flow/data-agent/sql-subagent.v1",
+  "title": "DataAgentSqlSubagentResultV1",
   "type": "object",
   "required": ["version", "kind", "snapshot_id", "data_source_id", "validation", "execution"],
   "properties": {
     "version": {"const": 1},
-    "kind": {"const": "data_query_sql_result"},
+    "kind": {"const": "data-agent_sql_result"},
     "snapshot_id": {"type": "string", "minLength": 1},
     "data_source_id": {"type": "string", "minLength": 1},
     "validation": {

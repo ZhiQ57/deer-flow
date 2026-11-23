@@ -13,10 +13,10 @@ import {
 } from "@/core/streamdown/fences";
 
 import {
-  isDataQueryInternalPayloadText,
-  isDataQueryLabelsToolMessage,
-  isDataQuerySqlResultToolMessage,
-} from "./data-query";
+  isDataAgentInternalPayloadText,
+  isDataAgentLabelsToolMessage,
+  isDataAgentSqlResultToolMessage,
+} from "./data-agent";
 import { modelControlDisplayText } from "./model-control";
 import { indexToolResults } from "./tool-result";
 
@@ -230,7 +230,7 @@ export function getMessageGroups(
         // task 结果必须回到原子代理分组，避免中间思考消息把结果截断到
         // processing 分组后，子代理卡片拿不到终态。
         taskGroup.messages.push(message);
-        if (isDataQuerySqlResultToolMessage(message)) {
+        if (isDataAgentSqlResultToolMessage(message)) {
           groups.push({
             id: message.id,
             type: "assistant:query-result",
@@ -250,7 +250,7 @@ export function getMessageGroups(
           type: "assistant:clarification",
           messages: [message],
         });
-      } else if (isDataQueryLabelsToolMessage(message)) {
+      } else if (isDataAgentLabelsToolMessage(message)) {
         // DataAgent 标签卡独立成组，同时保留前置工具轨迹。
         lastOpenGroup()?.messages.push(message);
         groups.push({
@@ -258,7 +258,7 @@ export function getMessageGroups(
           type: "assistant:query-intent",
           messages: [message],
         });
-      } else if (isDataQuerySqlResultToolMessage(message)) {
+      } else if (isDataAgentSqlResultToolMessage(message)) {
         // ADD: SQL 子代理结果单独成结果卡片，保持普通工具轨迹不变。
         lastOpenGroup()?.messages.push(message);
         groups.push({
@@ -1230,8 +1230,8 @@ export function isHiddenFromUIMessage(message: Message) {
   if (message.type === "tool") {
     const content = extractTextFromMessage(message);
     if (
-      isDataQueryLabelsToolMessage(message) ||
-      isDataQuerySqlResultToolMessage(message)
+      isDataAgentLabelsToolMessage(message) ||
+      isDataAgentSqlResultToolMessage(message)
     ) {
       return false;
     }
@@ -1241,7 +1241,7 @@ export function isHiddenFromUIMessage(message: Message) {
     ) {
       return true;
     }
-    if (message.name !== "task" && isDataQueryInternalPayloadText(content)) {
+    if (message.name !== "task" && isDataAgentInternalPayloadText(content)) {
       return true;
     }
     return false;

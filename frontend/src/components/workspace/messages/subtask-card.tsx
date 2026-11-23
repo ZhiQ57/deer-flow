@@ -103,7 +103,8 @@ export function SubtaskCard({
   // for what is kept/dropped.
   const displaySteps = stepsForDisplay(task.steps, task.status);
   const displayedTaskResult = sanitizeSubtaskDisplayText(task.result);
-  const displayedTaskError = sanitizeSubtaskDisplayText(task.error) ?? task.error;
+  const displayedTaskError =
+    sanitizeSubtaskDisplayText(task.error) ?? task.error;
 
   // Backfill step history on expand for historical runs (#3779). Live runs
   // already have steps from SSE, so the `steps.length` guard skips the fetch.
@@ -297,11 +298,7 @@ export function SubtaskCard({
           )}
           {task.status === "failed" && (
             <ChainOfThoughtStep
-              label={
-                <div className="text-red-500">
-                  {displayedTaskError}
-                </div>
-              }
+              label={<div className="text-red-500">{displayedTaskError}</div>}
               icon={<XCircleIcon className="size-4 text-red-500" />}
             ></ChainOfThoughtStep>
           )}

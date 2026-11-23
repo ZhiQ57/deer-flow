@@ -43,10 +43,10 @@ import {
   CONVERSATION_OUTLINE_MIN_TURNS,
 } from "@/core/messages/conversation-outline";
 import {
-  extractDataQueryLabelsArtifact,
-  extractDataQuerySqlResultArtifact,
-  findLatestDataQueryIntentMessage,
-} from "@/core/messages/data-query";
+  extractDataAgentLabelsArtifact,
+  extractDataAgentSqlResultArtifact,
+  findLatestDataAgentIntentMessage,
+} from "@/core/messages/data-agent";
 import {
   deriveAssistantTurnUsageState,
   deriveStableMessageGroups,
@@ -1583,11 +1583,11 @@ export function MessageList({
                 }
                 return withRunDuration(group, groupIndex, null);
               } else if (group.type === "assistant:query-intent") {
-                const intentMessage = findLatestDataQueryIntentMessage(
+                const intentMessage = findLatestDataAgentIntentMessage(
                   group.messages,
                 );
                 const artifact = intentMessage
-                  ? extractDataQueryLabelsArtifact(intentMessage)
+                  ? extractDataAgentLabelsArtifact(intentMessage)
                   : null;
                 if (!artifact) return null;
                 return withRunDuration(
@@ -1608,7 +1608,7 @@ export function MessageList({
               } else if (group.type === "assistant:query-result") {
                 const message = group.messages[0];
                 const artifact = message
-                  ? extractDataQuerySqlResultArtifact(message)
+                  ? extractDataAgentSqlResultArtifact(message)
                   : null;
                 if (!artifact) return null;
                 return withRunDuration(

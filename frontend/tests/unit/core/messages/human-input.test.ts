@@ -610,7 +610,7 @@ test("rejects the removed multi-question approval protocol", () => {
       version: 1,
       kind: "human_input_request",
       source: "ask_intent_approval",
-      request_id: "data-query:req",
+      request_id: "data-agent:req",
       flow_id: "ABCDEFGH",
       input_mode: "multi_question_choice",
       questions: [
@@ -651,7 +651,7 @@ test("does not mark a flow-bound request answered by a mismatched response", () 
         version: 1,
         kind: "human_input_request",
         source: "ask_clarification",
-        request_id: "data-query:req",
+        request_id: "data-agent:req",
         flow_id: "ABCDEFGH",
         question: "Should the time range be full year 2024?",
         input_mode: "single_choice",
@@ -668,7 +668,7 @@ test("does not mark a flow-bound request answered by a mismatched response", () 
         version: 1,
         kind: "human_input_response",
         source: "ask_clarification",
-        request_id: "data-query:req",
+        request_id: "data-agent:req",
         flow_id: "DIFFERENT",
         response_kind: "text",
         value: "{}",
@@ -678,5 +678,5 @@ test("does not mark a flow-bound request answered by a mismatched response", () 
 
   const state = deriveHumanInputThreadState([requestMessage, responseMessage]);
   expect(state.answeredResponses.size).toBe(0);
-  expect(state.latestOpenRequestId).toBe("data-query:req");
+  expect(state.latestOpenRequestId).toBe("data-agent:req");
 });

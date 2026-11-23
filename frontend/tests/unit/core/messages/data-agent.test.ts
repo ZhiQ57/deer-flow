@@ -3,15 +3,15 @@ import { describe, expect, it } from "@rstest/core";
 
 import {
   buildIntentRevisionRequest,
-  dataQueryLabelsEventMessage,
-  extractDataQueryLabelsArtifact,
-  mergeDataQueryLabelsMessages,
-  parseDataQueryLabelsArtifact,
-  parseDataQueryLabelsContent,
-  parseDataQueryLabelsEvent,
-  parseDataQuerySqlResultArtifact,
-  summarizeDataQueryInternalPayloadText,
-} from "@/core/messages/data-query";
+  dataAgentLabelsEventMessage,
+  extractDataAgentLabelsArtifact,
+  mergeDataAgentLabelsMessages,
+  parseDataAgentLabelsArtifact,
+  parseDataAgentLabelsContent,
+  parseDataAgentLabelsEvent,
+  parseDataAgentSqlResultArtifact,
+  summarizeDataAgentInternalPayloadText,
+} from "@/core/messages/data-agent";
 import { getMessageGroups } from "@/core/messages/utils";
 
 import { queryIntentArtifact } from "../../fixtures/query-intent";
@@ -53,9 +53,9 @@ function legacyArtifact(required: boolean) {
   };
 }
 
-describe("parseDataQueryLabelsArtifact", () => {
+describe("parseDataAgentLabelsArtifact", () => {
   it("preserves historical flat labels and provenance", () => {
-    const parsed = parseDataQueryLabelsArtifact(artifact());
+    const parsed = parseDataAgentLabelsArtifact(artifact());
     expect(parsed).toEqual(artifact());
     expect(Array.isArray(parsed?.labels) ? parsed.labels[0]?.value : null).toBe(
       "销售额",
@@ -63,34 +63,34 @@ describe("parseDataQueryLabelsArtifact", () => {
   });
 
   it("parses all seven categories from publish_intent_labels", () => {
-    expect(parseDataQueryLabelsArtifact(queryIntentArtifact())).toEqual(
+    expect(parseDataAgentLabelsArtifact(queryIntentArtifact())).toEqual(
       queryIntentArtifact(),
     );
   });
 
-  it("parses a data_query_labels custom event using the same payload contract", () => {
+  it("parses a data-agent_labels custom event using the same payload contract", () => {
     expect(
-      parseDataQueryLabelsEvent({
-        type: "data_query_labels",
+      parseDataAgentLabelsEvent({
+        type: "data-agent_labels",
         labels: queryIntentArtifact(),
       }),
     ).toEqual(queryIntentArtifact());
     expect(
-      parseDataQueryLabelsEvent({
+      parseDataAgentLabelsEvent({
         type: "task_running",
         labels: queryIntentArtifact(),
       }),
     ).toBeNull();
     expect(
-      parseDataQueryLabelsEvent({
-        type: "data_query_labels",
+      parseDataAgentLabelsEvent({
+        type: "data-agent_labels",
         labels: { ...queryIntentArtifact(), labels: [] },
       }),
     ).toBeNull();
   });
 
   it("keeps unspecified categories empty without inventing query conditions", () => {
-    const parsed = parseDataQueryLabelsArtifact({
+    const parsed = parseDataAgentLabelsArtifact({
       ...queryIntentArtifact(),
       labels: { query_title: "患者明细" },
     });
@@ -127,19 +127,19 @@ describe("parseDataQueryLabelsArtifact", () => {
         tool_call_id: "labels-1",
       } as Message;
       expect(
-        extractDataQueryLabelsArtifact({
+        extractDataAgentLabelsArtifact({
           ...message,
           artifact: payload,
         } as Message),
       ).toEqual(payload);
       expect(
-        extractDataQueryLabelsArtifact({
+        extractDataAgentLabelsArtifact({
           ...message,
           additional_kwargs: { artifact: payload },
         } as Message),
       ).toEqual(payload);
       expect(
-        extractDataQueryLabelsArtifact({
+        extractDataAgentLabelsArtifact({
           ...message,
           name: "unrelated_tool",
           artifact: payload,
@@ -194,8 +194,8 @@ describe("parseDataQueryLabelsArtifact", () => {
         content: "{}",
         artifact: {
           version: 1,
-          kind: "data_query_intent_approval",
-          service_name: "data_query",
+          kind: "data-agent_intent_approval",
+          service_name: "data-agent",
           flow_id: "ABCDEFGH",
           human_input: { kind: "human_input_request" },
           approval: {
@@ -242,7 +242,7 @@ describe("parseDataQueryLabelsArtifact", () => {
   ])("rejects malformed structured categories %#", (patch) => {
     const payload = queryIntentArtifact();
     expect(
-      parseDataQueryLabelsArtifact({
+      parseDataAgentLabelsArtifact({
         ...payload,
         labels: { ...payload.labels, ...patch },
       }),
@@ -256,7 +256,7 @@ describe("parseDataQueryLabelsArtifact", () => {
     ["auto", "auto_continue"],
   ])("normalizes next_step %s to %s", (nextStep, expected) => {
     expect(
-      parseDataQueryLabelsArtifact({
+      parseDataAgentLabelsArtifact({
         ...queryIntentArtifact(),
         next_step: nextStep,
       })?.next_step,
@@ -267,7 +267,7 @@ describe("parseDataQueryLabelsArtifact", () => {
     "displays waiting for user input for invalid or absent next_step %s",
     (nextStep) => {
       expect(
-        parseDataQueryLabelsArtifact({
+        parseDataAgentLabelsArtifact({
           ...queryIntentArtifact(),
           next_step: nextStep,
         })?.next_step,
@@ -276,14 +276,14 @@ describe("parseDataQueryLabelsArtifact", () => {
   );
 
   it("maps legacy approval artifacts to canonical next_step values", () => {
-    expect(parseDataQueryLabelsArtifact(legacyArtifact(true))?.next_step).toBe(
+    expect(parseDataAgentLabelsArtifact(legacyArtifact(true))?.next_step).toBe(
       "wait_for_user",
     );
-    expect(parseDataQueryLabelsArtifact(legacyArtifact(false))?.next_step).toBe(
+    expect(parseDataAgentLabelsArtifact(legacyArtifact(false))?.next_step).toBe(
       "auto_continue",
     );
     expect(
-      parseDataQueryLabelsArtifact({
+      parseDataAgentLabelsArtifact({
         intent: "ranking",
         summary: "查询华东销售额最高的商品",
         labels: legacyLabels(),
@@ -301,7 +301,7 @@ describe("parseDataQueryLabelsArtifact", () => {
     "uses explicit next_step %s over legacy approval.required=%s",
     (nextStep, required, expected) => {
       expect(
-        parseDataQueryLabelsArtifact({
+        parseDataAgentLabelsArtifact({
           ...legacyArtifact(required),
           next_step: nextStep,
         })?.next_step,
@@ -320,11 +320,11 @@ describe("parseDataQueryLabelsArtifact", () => {
       next_step: nextStep,
       message: "意图标签已展示。",
     };
-    expect(parseDataQueryLabelsContent(payload)).toEqual({
+    expect(parseDataAgentLabelsContent(payload)).toEqual({
       ok: true,
       next_step: expected,
     });
-    expect(parseDataQueryLabelsContent(JSON.stringify(payload))).toEqual({
+    expect(parseDataAgentLabelsContent(JSON.stringify(payload))).toEqual({
       ok: true,
       next_step: expected,
     });
@@ -333,30 +333,30 @@ describe("parseDataQueryLabelsArtifact", () => {
   it("keeps successful tool content readable with unknown or missing next_step", () => {
     for (const nextStep of ["later", null, undefined]) {
       expect(
-        parseDataQueryLabelsContent({ ok: true, next_step: nextStep }),
+        parseDataAgentLabelsContent({ ok: true, next_step: nextStep }),
       ).toEqual({ ok: true, next_step: "wait_for_user" });
     }
   });
 
   it("rejects failed or malformed tool content", () => {
     expect(
-      parseDataQueryLabelsContent({ ok: false, next_step: "auto_continue" }),
+      parseDataAgentLabelsContent({ ok: false, next_step: "auto_continue" }),
     ).toBeNull();
-    expect(parseDataQueryLabelsContent("not json")).toBeNull();
+    expect(parseDataAgentLabelsContent("not json")).toBeNull();
   });
 
   it("rejects missing labels", () => {
     expect(
-      parseDataQueryLabelsArtifact({ ...artifact(), labels: [] }),
+      parseDataAgentLabelsArtifact({ ...artifact(), labels: [] }),
     ).toBeNull();
   });
 
   it("rejects oversized and structurally malicious fields", () => {
     expect(
-      parseDataQueryLabelsArtifact({ ...artifact(), summary: "x".repeat(501) }),
+      parseDataAgentLabelsArtifact({ ...artifact(), summary: "x".repeat(501) }),
     ).toBeNull();
     expect(
-      parseDataQueryLabelsArtifact({
+      parseDataAgentLabelsArtifact({
         ...artifact(),
         labels: [
           {
@@ -372,7 +372,7 @@ describe("parseDataQueryLabelsArtifact", () => {
 
   it("summarizes internal DataAgent payloads instead of exposing raw JSON text", () => {
     expect(
-      summarizeDataQueryInternalPayloadText(
+      summarizeDataAgentInternalPayloadText(
         JSON.stringify({
           original_query: "查询本月病例数",
           intent: "aggregation",
@@ -382,25 +382,25 @@ describe("parseDataQueryLabelsArtifact", () => {
       ),
     ).toBe("实体抽取结果已进入查询标签流程。");
     expect(
-      summarizeDataQueryInternalPayloadText(
+      summarizeDataAgentInternalPayloadText(
         '{"version":1,"ok":false,"error_code":"SQL_SUBAGENT_CONTRACT_INVALID"}',
       ),
     ).toContain("SQL 子任务返回格式不符合 DataAgent 合同");
     expect(
-      summarizeDataQueryInternalPayloadText(
+      summarizeDataAgentInternalPayloadText(
         '{"version":1,"ok":false,"error_code":"SQL_SUBAGENT_FAILED"}',
       ),
     ).toContain("SQL 子任务执行失败");
     expect(
-      summarizeDataQueryInternalPayloadText(
+      summarizeDataAgentInternalPayloadText(
         '{"ok":false,"error":"当前查询阶段不允许重复发布标签。"}',
       ),
     ).toBe(
       "内部工具执行失败，已隐藏协议内容。(当前查询阶段不允许重复发布标签。)",
     );
     expect(
-      summarizeDataQueryInternalPayloadText(
-        '{"version":1,"kind":"data_query_sql_response","validation":{"status":"pending"}}',
+      summarizeDataAgentInternalPayloadText(
+        '{"version":1,"kind":"data-agent_sql_response","validation":{"status":"pending"}}',
       ),
     ).toBe("SQL 子任务返回了未完成的内部响应，已隐藏协议内容。");
   });
@@ -408,7 +408,7 @@ describe("parseDataQueryLabelsArtifact", () => {
 
 describe("live DataAgent label messages", () => {
   const event = () => ({
-    type: "data_query_labels",
+    type: "data-agent_labels",
     tool_call_id: "labels-1",
     message_id: "query-labels:labels-1",
     labels: queryIntentArtifact(),
@@ -416,15 +416,15 @@ describe("live DataAgent label messages", () => {
 
   it("requires backend message and tool identities before projecting a card", () => {
     expect(
-      dataQueryLabelsEventMessage({
-        type: "data_query_labels",
+      dataAgentLabelsEventMessage({
+        type: "data-agent_labels",
         labels: queryIntentArtifact(),
       }),
     ).toBeNull();
     expect(
-      dataQueryLabelsEventMessage({ ...event(), message_id: [] }),
+      dataAgentLabelsEventMessage({ ...event(), message_id: [] }),
     ).toBeNull();
-    expect(dataQueryLabelsEventMessage(event())).toMatchObject({
+    expect(dataAgentLabelsEventMessage(event())).toMatchObject({
       id: "query-labels:labels-1",
       type: "tool",
       name: "publish_intent_labels",
@@ -434,7 +434,7 @@ describe("live DataAgent label messages", () => {
   });
 
   it("places the live card after its tool call and lets the persisted copy win by message ID", () => {
-    const live = dataQueryLabelsEventMessage(event())!;
+    const live = dataAgentLabelsEventMessage(event())!;
     const messages: Message[] = [
       { id: "human-1", type: "human", content: "显示意图标签" },
       {
@@ -447,7 +447,7 @@ describe("live DataAgent label messages", () => {
       },
       { id: "ai-2", type: "ai", content: "正在查询" },
     ];
-    const merged = mergeDataQueryLabelsMessages(messages, [live, live]);
+    const merged = mergeDataAgentLabelsMessages(messages, [live, live]);
     expect(merged.map((message) => message.id)).toEqual([
       "human-1",
       "ai-1",
@@ -467,12 +467,12 @@ describe("live DataAgent label messages", () => {
       additional_kwargs: { deerflow_message_seq: 5 },
     } as Message;
     const persisted = [messages[0]!, messages[1]!, durable, messages[2]!];
-    expect(mergeDataQueryLabelsMessages(persisted, [live])).toBe(persisted);
-    expect(mergeDataQueryLabelsMessages(persisted, [live])[2]).toBe(durable);
+    expect(mergeDataAgentLabelsMessages(persisted, [live])).toBe(persisted);
+    expect(mergeDataAgentLabelsMessages(persisted, [live])[2]).toBe(durable);
   });
 
   it("anchors a live publication to the latest matching tool call", () => {
-    const live = dataQueryLabelsEventMessage(event())!;
+    const live = dataAgentLabelsEventMessage(event())!;
     const messages: Message[] = [
       {
         id: "ai-old",
@@ -493,19 +493,19 @@ describe("live DataAgent label messages", () => {
       },
     ];
     expect(
-      mergeDataQueryLabelsMessages(messages, [live]).map(
+      mergeDataAgentLabelsMessages(messages, [live]).map(
         (message) => message.id,
       ),
     ).toEqual(["ai-old", "human-new", "ai-new", live.id]);
   });
 
   it("keeps separate publications that happen to reuse a provider tool-call ID", () => {
-    const first = dataQueryLabelsEventMessage(event())!;
-    const second = dataQueryLabelsEventMessage({
+    const first = dataAgentLabelsEventMessage(event())!;
+    const second = dataAgentLabelsEventMessage({
       ...event(),
       message_id: "second-publication",
     })!;
-    const merged = mergeDataQueryLabelsMessages([first], [second]);
+    const merged = mergeDataAgentLabelsMessages([first], [second]);
     expect(merged.map((message) => message.id)).toEqual([
       "query-labels:labels-1",
       "second-publication",
@@ -557,12 +557,12 @@ describe("buildIntentRevisionRequest", () => {
   });
 });
 
-describe("parseDataQuerySqlResultArtifact", () => {
+describe("parseDataAgentSqlResultArtifact", () => {
   it("parses a bounded SQL execution artifact", () => {
-    const result = parseDataQuerySqlResultArtifact({
+    const result = parseDataAgentSqlResultArtifact({
       version: 1,
-      kind: "data_query_sql_result",
-      service_name: "data_query",
+      kind: "data-agent_sql_result",
+      service_name: "data-agent",
       snapshot_id: "sha256:snapshot",
       data_source_id: "sales-pg",
       validation: {
@@ -599,8 +599,8 @@ describe("parseDataQuerySqlResultArtifact", () => {
   it("rejects SQL validation and execution identities that do not match the active artifact", () => {
     const base = {
       version: 1,
-      kind: "data_query_sql_result",
-      service_name: "data_query",
+      kind: "data-agent_sql_result",
+      service_name: "data-agent",
       snapshot_id: "sha256:snapshot",
       data_source_id: "sales-pg",
       validation: {
@@ -627,13 +627,13 @@ describe("parseDataQuerySqlResultArtifact", () => {
     };
 
     expect(
-      parseDataQuerySqlResultArtifact({
+      parseDataAgentSqlResultArtifact({
         ...base,
         validation: { ...base.validation, snapshot_id: "sha256:stale" },
       }),
     ).toBeNull();
     expect(
-      parseDataQuerySqlResultArtifact({
+      parseDataAgentSqlResultArtifact({
         ...base,
         execution: { ...base.execution, validation_digest: "sha256:stale" },
       }),
@@ -641,10 +641,10 @@ describe("parseDataQuerySqlResultArtifact", () => {
   });
 
   it("keeps safe execution error codes and the sanitized database primary error", () => {
-    const result = parseDataQuerySqlResultArtifact({
+    const result = parseDataAgentSqlResultArtifact({
       version: 1,
-      kind: "data_query_sql_result",
-      service_name: "data_query",
+      kind: "data-agent_sql_result",
+      service_name: "data-agent",
       snapshot_id: "sha256:snapshot",
       data_source_id: "sales-pg",
       validation: {
@@ -681,10 +681,10 @@ describe("parseDataQuerySqlResultArtifact", () => {
       recommended_action: "repair_sql",
     });
     expect(
-      parseDataQuerySqlResultArtifact({
+      parseDataAgentSqlResultArtifact({
         version: 1,
-        kind: "data_query_sql_result",
-        service_name: "data_query",
+        kind: "data-agent_sql_result",
+        service_name: "data-agent",
         snapshot_id: "sha256:snapshot",
         data_source_id: "sales-pg",
         validation: {
@@ -712,10 +712,10 @@ describe("parseDataQuerySqlResultArtifact", () => {
       error_code: "SQL_BINDING_MISMATCH",
     });
     expect(
-      parseDataQuerySqlResultArtifact({
+      parseDataAgentSqlResultArtifact({
         version: 1,
-        kind: "data_query_sql_result",
-        service_name: "data_query",
+        kind: "data-agent_sql_result",
+        service_name: "data-agent",
         snapshot_id: "sha256:snapshot",
         data_source_id: "sales-pg",
         validation: {

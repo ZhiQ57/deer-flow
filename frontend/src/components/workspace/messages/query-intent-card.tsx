@@ -38,7 +38,7 @@ import {
   type QueryIntentLabels,
   RESULT_FORMATS,
   TIME_GRANULARITIES,
-} from "@/core/messages/data-query";
+} from "@/core/messages/data-agent";
 import { cn } from "@/lib/utils";
 
 const UNSET_OPTION = "__unspecified__";

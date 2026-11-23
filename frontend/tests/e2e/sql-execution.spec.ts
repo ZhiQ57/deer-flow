@@ -49,7 +49,7 @@ test("executes a DataAgent SQL code block and opens the result panel", async ({
         name: "data-agent",
         description: "DataAgent",
         service_ability: {
-          type: "data_query",
+          type: "data-agent",
           version: 1,
           sql_execution_enabled: true,
           database_type: "postgresql",
@@ -134,7 +134,7 @@ test("shows the database primary error and adds selected error text to conversat
         name: "data-agent",
         description: "DataAgent",
         service_ability: {
-          type: "data_query",
+          type: "data-agent",
           version: 1,
           sql_execution_enabled: true,
           database_type: "mysql",

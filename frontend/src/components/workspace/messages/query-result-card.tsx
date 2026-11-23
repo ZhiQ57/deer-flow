@@ -1,7 +1,7 @@
 import { CheckCircle2Icon, DatabaseIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import type { QuerySqlResultArtifact } from "@/core/messages/data-query";
+import type { QuerySqlResultArtifact } from "@/core/messages/data-agent";
 
 function formatCell(value: unknown) {
   if (value === null || value === undefined) return "";

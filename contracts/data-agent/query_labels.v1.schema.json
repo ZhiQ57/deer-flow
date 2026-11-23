@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "deer-flow/data-query/query-labels.v1",
-  "title": "DataQueryLabelsArtifactV1",
+  "$id": "deer-flow/data-agent/query-labels.v1",
+  "title": "DataAgentLabelsArtifactV1",
   "type": "object",
   "required": ["version", "kind", "service_name", "snapshot_id", "data_source_id", "turn_id", "retrieval_digest", "binding_fingerprint", "intent", "ambiguities", "labels", "evidence", "approval"],
   "properties": {
     "version": {"const": 1},
-    "kind": {"const": "data_query_labels"},
-    "service_name": {"const": "data_query"},
+    "kind": {"const": "data-agent_labels"},
+    "service_name": {"const": "data-agent"},
     "snapshot_id": {"type": "string", "minLength": 1},
     "data_source_id": {"type": "string", "minLength": 1},
     "turn_id": {"type": "string", "minLength": 1},

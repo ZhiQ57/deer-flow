@@ -1,9 +1,9 @@
 import type { Message } from "@langchain/langgraph-sdk";
 
 import {
-  formatDataQueryInternalErrorCode,
-  summarizeDataQueryInternalPayloadText,
-} from "../messages/data-query";
+  formatDataAgentInternalErrorCode,
+  summarizeDataAgentInternalPayloadText,
+} from "../messages/data-agent";
 import { normalizeTokenUsage } from "../messages/usage";
 
 import type { Subtask } from "./types";
@@ -231,7 +231,7 @@ export function sanitizeSubtaskDisplayText(
     return undefined;
   }
 
-  const jsonSummary = summarizeDataQueryInternalPayloadText(trimmed);
+  const jsonSummary = summarizeDataAgentInternalPayloadText(trimmed);
   if (jsonSummary) {
     return jsonSummary;
   }
@@ -239,14 +239,14 @@ export function sanitizeSubtaskDisplayText(
   const errorPrefixStripped = trimmed.replace(/^Error:\s*/i, "");
   if (errorPrefixStripped !== trimmed) {
     const errorSummary =
-      summarizeDataQueryInternalPayloadText(errorPrefixStripped) ??
-      formatDataQueryInternalErrorCode(errorPrefixStripped);
+      summarizeDataAgentInternalPayloadText(errorPrefixStripped) ??
+      formatDataAgentInternalErrorCode(errorPrefixStripped);
     if (errorSummary) {
       return errorSummary;
     }
   }
 
-  const plainErrorSummary = formatDataQueryInternalErrorCode(trimmed);
+  const plainErrorSummary = formatDataAgentInternalErrorCode(trimmed);
   if (plainErrorSummary) {
     return plainErrorSummary;
   }

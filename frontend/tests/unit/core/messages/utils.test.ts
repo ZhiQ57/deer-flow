@@ -204,8 +204,8 @@ test("renders DataAgent intent and SQL artifacts as dedicated groups", () => {
       content: "{}",
       artifact: {
         version: 1,
-        kind: "data_query_sql_result",
-        service_name: "data_query",
+        kind: "data-agent_sql_result",
+        service_name: "data-agent",
         snapshot_id: "sha256:snapshot",
         data_source_id: "sales-pg",
         validation: {
@@ -307,7 +307,7 @@ test("hides raw entity extraction payloads and other internal DataAgent JSON too
       name: "publish_query_labels",
       tool_call_id: "labels-1",
       content:
-        '{"version":1,"kind":"data_query_sql_response","validation":{"status":"pending"}}',
+        '{"version":1,"kind":"data-agent_sql_response","validation":{"status":"pending"}}',
     },
   ] as Message[];
 

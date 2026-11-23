@@ -1,7 +1,7 @@
 import {
   type QueryIntentArtifact,
   type QueryIntentLabels,
-} from "@/core/messages/data-query";
+} from "@/core/messages/data-agent";
 
 export function queryIntentArtifact(): QueryIntentArtifact & {
   labels: QueryIntentLabels;

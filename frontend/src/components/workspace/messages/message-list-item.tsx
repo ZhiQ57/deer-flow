@@ -42,9 +42,7 @@ import {
 } from "@/core/citations/sources";
 import { readConversationReferences } from "@/core/conversation-references";
 import { useI18n } from "@/core/i18n/hooks";
-import {
-  summarizeDataQueryInternalPayloadText,
-} from "@/core/messages/data-query";
+import { summarizeDataAgentInternalPayloadText } from "@/core/messages/data-agent";
 import {
   extractContentFromMessage,
   extractReasoningContentFromMessage,
@@ -505,9 +503,7 @@ function MessageContent_({
       return rawContent ? stripUploadedFilesTag(rawContent) : "";
     }
     return (
-      summarizeDataQueryInternalPayloadText(rawContent) ??
-      rawContent ??
-      ""
+      summarizeDataAgentInternalPayloadText(rawContent) ?? rawContent ?? ""
     );
   }, [rawContent, isHuman]);
   const citationSources = useMemo(

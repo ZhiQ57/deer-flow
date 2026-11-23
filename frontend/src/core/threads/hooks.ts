@@ -32,9 +32,9 @@ import { useI18n } from "../i18n/hooks";
 import type { Locale } from "../i18n/locale";
 import type { Translations } from "../i18n/locales";
 import {
-  dataQueryLabelsEventMessage,
-  mergeDataQueryLabelsMessages,
-} from "../messages/data-query";
+  dataAgentLabelsEventMessage,
+  mergeDataAgentLabelsMessages,
+} from "../messages/data-agent";
 import {
   extractHitlApprovalRequests,
   type HitlApprovalRequest,
@@ -2497,8 +2497,8 @@ export function useThreadStream({
           ? (event as { type: unknown }).type
           : undefined;
 
-      if (eventType === "data_query_labels") {
-        const message = dataQueryLabelsEventMessage(event);
+      if (eventType === "data-agent_labels") {
+        const message = dataAgentLabelsEventMessage(event);
         if (message) {
           const viewThreadId = currentViewThreadIdRef.current;
           setLiveQueryLabels((previous) => ({
@@ -3759,7 +3759,7 @@ export function useThreadStream({
       transientHistoryOrder,
       previouslyRenderedOrder,
     );
-    const merged = mergeDataQueryLabelsMessages(
+    const merged = mergeDataAgentLabelsMessages(
       mergeMessages(
         effectiveHistory,
         renderMessages,

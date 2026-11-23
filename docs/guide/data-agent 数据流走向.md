@@ -1,4 +1,4 @@
-当前 DataAgent 并不是独立 LangGraph，而是“正式 `lead_agent` + `data_query service_ability`”。
+当前 DataAgent 并不是独立 LangGraph，而是“正式 `lead_agent` + `data-agent service_ability`”。
 模型/子代理的 SQL 执行入口是外部 `sql-execute` MCP；`service_ability.sql_execution`
 仅保留给前端手动 SQL 路由使用，不会把 SQL 工具注入 AgentLoop。
 
@@ -58,7 +58,7 @@ run_agent()
       │  └─ 加载 service_ability
       │
       ├─ resolve_service_ability()
-      │  └─ DataAgentServiceAbility(type="data_query", version=1)
+      │  └─ DataAgentServiceAbility(type="data-agent", version=1)
       │
       ├─ 检查 SQL SubAgent 双重授权
       │  ├─ service_ability.sql_subagent_name
@@ -234,7 +234,7 @@ DataAgent Graph 开始
    │     ├─ 验证 Evidence refs 属于当前 Retrieval
    │     ├─ 构造 intent / labels / ambiguities（不再接收模型自报 confidence）
    │     ├─ 服务端生成 snapshot_id
-   │     ├─ 生成 data_query_labels Artifact
+   │     ├─ 生成 data-agent_labels Artifact
    │     ├─ 写入 approval_policy
    │     └─ stage = labels_published
    │
@@ -393,7 +393,7 @@ Agent 每产生一个 chunk
       ├─ messages
       ├─ updates
       └─ custom
-         ├─ data_query_labels
+         ├─ data-agent_labels
          └─ task_started/running/completed/failed
             │
             └─ Gateway SSE
@@ -450,7 +450,7 @@ DataAgent → task → SQL SubAgent → sql_execute → 外部 sql-execute MCP
 关键实现位置：
 
 - Gateway Run：[thread_runs.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/app/gateway/routers/thread_runs.py:548)、[services.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/app/gateway/services.py:886)、[worker.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/harness/deerflow/runtime/runs/worker.py:375)
-- Lead 装配：[agent.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/harness/deerflow/agents/lead_agent/agent.py:523)、[registry.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/harness/deerflow/agents/service_agent/registry.py:31)
-- DataAgent Middleware：[query_labels_middleware.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/harness/deerflow/agents/middlewares/query_labels_middleware.py:46)、[query_intent_approval_middleware.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/harness/deerflow/agents/service_agent/data_agent/query_intent_approval_middleware.py:29)
+- Lead 装配：[agent.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/harness/deerflow/agents/lead_agent/agent.py:523)、[agent_factory.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/app/gateway/agent_factory.py:15)
+- DataAgent Middleware：[query_labels_middleware.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/extensions/data_agent/agents/middlewares/query_labels_middleware.py:104)、[runtime_middleware.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/extensions/data_agent/agents/middlewares/runtime_middleware.py:24)
 - SQL 执行：[task_tool.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/packages/harness/deerflow/tools/builtins/task_tool.py:323)、[sql-execute/server.py](D:/A-PythonWork/AOpenGithub/deer-flow/mcp-extensions/sql-execute/server.py:225)
 - 手动执行支线：[router.py](D:/A-PythonWork/AOpenGithub/deer-flow/backend/app/gateway/modules/sql_execution/router.py:224)、[sql-code-block.tsx](D:/A-PythonWork/AOpenGithub/deer-flow/frontend/src/components/workspace/sql-execution/sql-code-block.tsx:16)、[sql-result-panel.tsx](D:/A-PythonWork/AOpenGithub/deer-flow/frontend/src/components/workspace/sql-execution/sql-result-panel.tsx:72)

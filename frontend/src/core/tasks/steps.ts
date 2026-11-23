@@ -10,7 +10,7 @@
  * shaping for the live `task_running` event, which still carries the raw message.
  */
 
-import { summarizeDataQueryInternalPayloadText } from "../messages/data-query";
+import { summarizeDataAgentInternalPayloadText } from "../messages/data-agent";
 
 export interface SubtaskStepToolCall {
   name?: string;
@@ -111,7 +111,7 @@ export function stepsForDisplay(
 }
 
 function normalizeSubtaskStepForDisplay(step: SubtaskStep): SubtaskStep {
-  const summary = summarizeDataQueryInternalPayloadText(step.text);
+  const summary = summarizeDataAgentInternalPayloadText(step.text);
   if (!summary) {
     return step;
   }
