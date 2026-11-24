@@ -577,6 +577,7 @@ function MessageContent_({
               <ConversationReferenceChip
                 href={pathOfThread(reference.threadId, {
                   agent_name: reference.agentName,
+                  system_agent: reference.systemAgent,
                 })}
                 key={reference.threadId}
                 title={reference.title || t.pages.untitled}

@@ -519,15 +519,7 @@ export default function AgentChatPage() {
         context={{ ...settings.context, agent_name }}
         isMock={isMock}
       >
-        <ChatBox
-          agentName={agent_name}
-          browserEnabled={browserEnabled}
-          sqlExecutionEnabled={
-            agent?.service_ability?.type === "data-agent" &&
-            agent.service_ability.sql_execution_enabled === true
-          }
-          threadId={threadId}
-        >
+        <ChatBox agentName={agent_name} browserEnabled={browserEnabled} threadId={threadId}>
           <div className="relative flex size-full min-h-0 justify-between">
             <header
               className={cn(

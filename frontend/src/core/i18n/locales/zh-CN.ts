@@ -1505,6 +1505,7 @@ export const zhCN: Translations = {
     featureDisabledTitle: "智能体功能未启用",
     featureDisabledDescription: "该功能未在此服务器上启用，请联系管理员。",
     chat: "对话",
+    systemAgent: "系统智能体",
     delete: "删除",
     deleteConfirm: "确定要删除该智能体吗？此操作不可撤销。",
     deleteSuccess: "智能体已删除",

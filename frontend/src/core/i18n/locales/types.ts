@@ -1329,6 +1329,7 @@ export interface Translations {
     featureDisabledTitle: string;
     featureDisabledDescription: string;
     chat: string;
+    systemAgent: string;
     delete: string;
     deleteConfirm: string;
     deleteSuccess: string;

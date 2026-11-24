@@ -213,6 +213,28 @@ describe("MessageListItem conversation reference chip", () => {
       expect(chips.textContent).toBe(expected);
     },
   );
+
+  it("links a system-agent source under the fixed business-chat segment", () => {
+    const message = {
+      id: "human-ref-system",
+      type: "human",
+      content: "compare these",
+      additional_kwargs: {
+        conversation_references: [
+          {
+            thread_id: "thread-system",
+            title: "Sales review",
+            agent_name: "data-agent-9f8e7d6c",
+            system_agent: true,
+          },
+        ],
+      },
+    } as unknown as Message;
+    const view = renderRow(message, { showCopyButton: false });
+    expect(
+      view.getByTestId("conversation-reference-chip").getAttribute("href"),
+    ).toBe("/workspace/system_agents/chats/thread-system");
+  });
 });
 
 describe("MessageListItem edit lock while a goal is set", () => {

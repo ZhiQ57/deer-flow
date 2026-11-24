@@ -6,12 +6,19 @@ export type ConversationReference = {
   title: string;
   /** Custom agent owning the source conversation; omitted for the default agent. */
   agentName?: string;
+  /**
+   * The source belongs to a system agent. Only the route family is recorded:
+   * the per-user access alias is a server-side capability and never stored in
+   * message display metadata.
+   */
+  systemAgent?: boolean;
 };
 
 type ConversationReferenceMetadata = {
   thread_id: string;
   title: string;
   agent_name?: string;
+  system_agent?: boolean;
 };
 
 export type ConversationReferencesMetadata = {
@@ -36,6 +43,7 @@ export function buildConversationReferenceMetadata(
       thread_id: reference.threadId,
       title: reference.title,
       ...(reference.agentName ? { agent_name: reference.agentName } : {}),
+      ...(reference.systemAgent ? { system_agent: true } : {}),
     })),
   };
 }
@@ -68,6 +76,9 @@ export function readConversationReferences(
     };
     if (typeof entry.agent_name === "string" && entry.agent_name.length > 0) {
       reference.agentName = entry.agent_name;
+    }
+    if (entry.system_agent === true) {
+      reference.systemAgent = true;
     }
     references.push(reference);
   }

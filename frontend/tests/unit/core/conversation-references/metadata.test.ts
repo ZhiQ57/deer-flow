@@ -41,6 +41,28 @@ test("metadata round-trips the source's custom agent when present", () => {
   ).toEqual(withAgent);
 });
 
+test("metadata round-trips a system-agent source as its route family only", () => {
+  const withSystemAgent: ConversationReference[] = [
+    {
+      threadId: "thread-s",
+      title: "Sales review",
+      systemAgent: true,
+    },
+  ];
+  // The per-user access alias never reaches display metadata; the flag only
+  // says which route family the transcript chip links to.
+  expect(buildConversationReferenceMetadata(withSystemAgent)).toEqual({
+    [CONVERSATION_REFERENCES_KWARG]: [
+      { thread_id: "thread-s", title: "Sales review", system_agent: true },
+    ],
+  });
+  expect(
+    readConversationReferences(
+      buildConversationReferenceMetadata(withSystemAgent),
+    ),
+  ).toEqual(withSystemAgent);
+});
+
 test("reading tolerates missing, malformed and duplicate entries", () => {
   expect(readConversationReferences(undefined)).toEqual([]);
   expect(readConversationReferences({})).toEqual([]);
@@ -58,6 +80,7 @@ test("reading tolerates missing, malformed and duplicate entries", () => {
         { thread_id: "thread-d", title: "" },
         { thread_id: "thread-f", agent_name: 42 },
         { thread_id: "thread-g", agent_name: "" },
+        { thread_id: "thread-h", system_agent: "yes" },
         null,
         "thread-e",
       ],
@@ -68,5 +91,6 @@ test("reading tolerates missing, malformed and duplicate entries", () => {
     { threadId: "thread-d", title: "" },
     { threadId: "thread-f", title: "" },
     { threadId: "thread-g", title: "" },
+    { threadId: "thread-h", title: "" },
   ]);
 });

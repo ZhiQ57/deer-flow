@@ -3,12 +3,15 @@ import { expect, test } from "@rstest/core";
 
 import type { AgentThread } from "@/core/threads/types";
 import {
+  agentNameOfThread,
   channelSourceOfThread,
   isThreadPinned,
   pathOfThread,
   sortPinnedThreads,
+  systemAgentOfThread,
   textOfMessage,
   THREAD_PINNED_METADATA_KEY,
+  THREAD_SYSTEM_AGENT_METADATA_KEY,
   titleOfThread,
 } from "@/core/threads/utils";
 
@@ -82,6 +85,60 @@ test("prefers context.agent_name over metadata.agent_name", () => {
       metadata: { agent_name: "from-metadata" },
     }),
   ).toBe("/workspace/agents/from-context/chats/thread-789");
+});
+
+test("routes a system-agent thread under the fixed business-chat segment", () => {
+  const accessName = "data-agent-9f8e7d6c";
+  const thread = {
+    thread_id: "thread-system",
+    context: { agent_name: accessName },
+    metadata: {
+      agent_name: accessName,
+      [THREAD_SYSTEM_AGENT_METADATA_KEY]: accessName,
+    },
+  };
+
+  // The alias is a per-user capability resolved server-side; the URL carries
+  // only the fixed route family, never the alias.
+  expect(systemAgentOfThread(thread)).toBe(accessName);
+  expect(agentNameOfThread(thread)).toBeUndefined();
+  expect(pathOfThread(thread)).toBe(
+    "/workspace/system_agents/chats/thread-system",
+  );
+});
+
+test("routes a thread id under the business-chat segment on request", () => {
+  // The alias is unknown before the thread metadata loads; callers that know
+  // the conversation is a system chat pass the family explicitly.
+  expect(pathOfThread("thread-system", { system_agent: true })).toBe(
+    "/workspace/system_agents/chats/thread-system",
+  );
+  expect(
+    pathOfThread("thread#1?draft", {
+      agent_name: "data-agent-9f8e7d6c",
+      system_agent: true,
+    }),
+  ).toBe("/workspace/system_agents/chats/thread%231%3Fdraft");
+});
+
+test("ignores empty or non-string system-agent bindings", () => {
+  expect(systemAgentOfThread({ metadata: {} })).toBeUndefined();
+  expect(
+    systemAgentOfThread({
+      metadata: { [THREAD_SYSTEM_AGENT_METADATA_KEY]: "" },
+    }),
+  ).toBeUndefined();
+  expect(
+    systemAgentOfThread({
+      metadata: { [THREAD_SYSTEM_AGENT_METADATA_KEY]: 42 },
+    }),
+  ).toBeUndefined();
+  expect(
+    pathOfThread({
+      thread_id: "thread-ordinary",
+      metadata: { agent_name: "coder" },
+    }),
+  ).toBe("/workspace/agents/coder/chats/thread-ordinary");
 });
 
 test("reads pinned thread metadata strictly from the pinned metadata key", () => {

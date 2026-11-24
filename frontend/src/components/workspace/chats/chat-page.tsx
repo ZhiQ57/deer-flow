@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Folder } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -82,7 +82,13 @@ import {
   selectContextUsage,
   threadTokenUsageToTokenUsage,
 } from "@/core/threads/token-usage";
-import { projectIdOfThread, textOfMessage } from "@/core/threads/utils";
+import {
+  pathOfThread,
+  projectIdOfThread,
+  SYSTEM_AGENT_CHATS_PATH,
+  systemAgentOfThread,
+  textOfMessage,
+} from "@/core/threads/utils";
 import { env } from "@/env";
 import { cn } from "@/lib/utils";
 
@@ -97,9 +103,16 @@ export default function ChatPage() {
   const canStopStreaming = hasPermission(user, PERMISSIONS.RUNS_CANCEL);
   const canCreateRuns = hasPermission(user, PERMISSIONS.RUNS_CREATE);
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { threadId, setThreadId, isNewThread, setIsNewThread, isMock } =
     useThreadChat();
+  // The fixed business-conversation route. The path is the only client signal
+  // before the thread's binding metadata loads; sending then would name the
+  // default agent, which admission rejects as a thread mismatch.
+  const systemAgentRoute =
+    typeof pathname === "string" &&
+    pathname.startsWith(`${SYSTEM_AGENT_CHATS_PATH}/`);
   // Project-scoped new chat: `/workspace/chats/new?project={id}` assigns the
   // thread to the project on the FIRST submit — primarily via an explicit
   // `POST /api/threads` pre-create with `project_id`, with the run-request
@@ -135,6 +148,39 @@ export default function ChatPage() {
     enabled: !isNewThread && !isMock,
     isMock,
   });
+  // System-agent entry: the configured name (`data-agent`) stays in the
+  // new-chat URL so the route never exposes the per-user alias. The backend
+  // resolves the caller's grant and binds the thread when the first run is
+  // submitted; afterwards the server-written thread binding supplies the
+  // assistant for every later run on this page.
+  const agentParam = isNewThread ? searchParams.get("agent") : null;
+  const [selectedAgentName, setSelectedAgentName] = useState<string | null>(
+    agentParam,
+  );
+  useEffect(() => {
+    if (agentParam) {
+      setSelectedAgentName(agentParam);
+      return;
+    }
+    if (isNewThread) {
+      setSelectedAgentName(null);
+      return;
+    }
+    // Keep the selection across the new-chat -> thread route replacement
+    // (`onStart`) until the materialized thread's metadata arrives; it is the
+    // only client-visible source of the alias the backend bound.
+    if (!threadMetadata.data) {
+      return;
+    }
+    setSelectedAgentName(systemAgentOfThread(threadMetadata.data) ?? null);
+  }, [agentParam, isNewThread, threadMetadata.data]);
+  const assistantId = selectedAgentName ?? "lead_agent";
+  // The route family of this conversation. A system chat keeps the fixed
+  // `system_agents` segment once it has a thread id; the entry URL itself
+  // stays `/workspace/chats/new?agent=<configured name>` until the first run.
+  const systemChat = Boolean(selectedAgentName);
+  const chatHref = (targetThreadId: string) =>
+    pathOfThread(targetThreadId, systemChat ? { system_agent: true } : null);
   // A saved thread that exists on the server is being read while open:
   // clears its unread dot (sidebar and chats list) on every device.
   const markThreadRead = useMarkOpenThreadRead(threadId, {
@@ -223,6 +269,7 @@ export default function ChatPage() {
   } = useThreadStream({
     threadId: isNewThread ? undefined : threadId,
     displayThreadId: threadId,
+    assistantId,
     context: settings.context,
     isMock,
     // onSend only animates the UI; do NOT flip `isNewThread` here — the
@@ -233,7 +280,10 @@ export default function ChatPage() {
     },
     onStart: (createdThreadId) => {
       // ! Important: Never use next.js router for navigation in this case, otherwise it will cause the thread to re-mount and lose all states. Use native history API instead.
-      history.replaceState(null, "", `/workspace/chats/${createdThreadId}`);
+      // A business chat moves to its fixed `system_agents` route; the entry
+      // selection is still in state here because admission binds the thread on
+      // this same first run.
+      history.replaceState(null, "", chatHref(createdThreadId));
       setThreadId(createdThreadId);
       setIsNewThread(false);
     },
@@ -374,7 +424,11 @@ export default function ChatPage() {
         !modelInput.text &&
         message.files.length === 0 &&
         isNewThread &&
-        !projectParam
+        !projectParam &&
+        // A system chat keeps its entry URL until the first admitted run: a
+        // pre-created thread carries no system binding, so materializing it
+        // here would silently drop the selected business agent.
+        !systemChat
       ) {
         await createThread(threadId);
         if (submissionEpochRef.current !== submissionEpoch)
@@ -434,8 +488,11 @@ export default function ChatPage() {
         !modelInput.text &&
         message.files.length === 0
       ) {
-        if (isNewThread) {
-          history.replaceState(null, "", `/workspace/chats/${threadId}`);
+        // Only a plain new chat is materialized here (it was just pre-created
+        // above). A system chat stays on its entry URL; the model choice is
+        // still keyed to the same thread id the first run will use.
+        if (isNewThread && !systemChat) {
+          history.replaceState(null, "", pathOfThread(threadId));
           setThreadId(threadId);
           setIsNewThread(false);
         }
@@ -477,6 +534,7 @@ export default function ChatPage() {
       projectParam,
       setThreadId,
       setIsNewThread,
+      systemChat,
     ],
   );
   const handleSubmitHumanInput = useCallback(
@@ -572,14 +630,21 @@ export default function ChatPage() {
           messageIds,
         });
         toast.success(t.conversation.branchCreated);
-        router.push(`/workspace/chats/${response.thread_id}`);
+        // A branch inherits the source thread's system-agent binding, so it
+        // opens on the same route family.
+        router.push(
+          pathOfThread(
+            response.thread_id,
+            systemChat ? { system_agent: true } : null,
+          ),
+        );
       } catch (error) {
         toast.error(
           error instanceof Error ? error.message : t.conversation.branchFailed,
         );
       }
     },
-    [branchThread, isMock, isNewThread, router, t, threadId],
+    [branchThread, isMock, isNewThread, router, systemChat, t, threadId],
   );
 
   const tokenUsageInlineMode = tokenUsageEnabled
@@ -846,7 +911,7 @@ export default function ChatPage() {
                         knowledgeScopeControl={
                           selectorVisible && knowledgeScope ? (
                             <KnowledgeScopeSelector
-                              agentName="lead_agent"
+                              agentName={assistantId}
                               disabled={
                                 thread.isLoading ||
                                 isUploading ||
@@ -877,6 +942,13 @@ export default function ChatPage() {
                           isUploading ||
                           modelControl.busy ||
                           (!isNewThread && isHistoryLoading) ||
+                          // On a system-agent route the binding is the only
+                          // source of the run's assistant; a send before it
+                          // loads would name the default agent and admission
+                          // rejects that against the thread binding.
+                          (!isNewThread &&
+                            systemAgentRoute &&
+                            threadMetadata.isPending) ||
                           hasPendingApproval
                         }
                         inputLocked={hasPendingApproval}
@@ -888,11 +960,14 @@ export default function ChatPage() {
                         onGoalChange={setLocalGoal}
                         onPrepareThread={ensureProjectThread}
                         onReferenceFileAttached={() => {
-                          if (!isNewThread) return;
+                          // Same rule as the conversation-default path: a
+                          // system chat keeps its entry URL until the first
+                          // run binds the thread.
+                          if (!isNewThread || systemChat) return;
                           history.replaceState(
                             null,
                             "",
-                            `/workspace/chats/${threadId}`,
+                            pathOfThread(threadId),
                           );
                           setThreadId(threadId);
                           setIsNewThread(false);

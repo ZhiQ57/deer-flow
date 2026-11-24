@@ -1602,6 +1602,7 @@ export const enUS: Translations = {
     featureDisabledDescription:
       "This feature is not enabled on this server. Please contact your administrator.",
     chat: "Chat",
+    systemAgent: "System agent",
     delete: "Delete",
     deleteConfirm:
       "Are you sure you want to delete this agent? This action cannot be undone.",

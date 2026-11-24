@@ -26,6 +26,8 @@ export interface UsageRun {
   thread_id: string;
   thread_title: string | null;
   assistant_id: string | null;
+  /** Thread is bound to a system agent; its chat lives on the business route. */
+  system_agent?: boolean;
   status: string;
   model_name: string | null;
   created_at: string | null;

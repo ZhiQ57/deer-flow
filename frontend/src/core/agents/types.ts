@@ -7,20 +7,6 @@ export interface AgentModelSettings {
 
 export type ReasoningEffort = "low" | "medium" | "high";
 
-export interface ServiceAbilityMetadata {
-  type: "data-agent" | string;
-  version: number;
-  enabled?: boolean;
-  enable_sql_rag?: boolean;
-  data_source_id?: string;
-  source_binding_mode?: "same_physical_target" | "logical_data_source" | string;
-  confirmation_mode?: "auto" | "on_ambiguity" | "always" | string;
-  min_auto_confidence?: number;
-  sql_subagent_name?: string;
-  database_type?: string;
-  sql_execution_enabled?: boolean;
-}
-
 export interface Agent {
   name: string;
   display_name?: string | null;
@@ -34,7 +20,24 @@ export interface Agent {
   model_settings?: AgentModelSettings | null;
   thinking_enabled?: boolean | null;
   reasoning_effort?: ReasoningEffort | null;
-  service_ability?: ServiceAbilityMetadata | null;
+  /**
+   * Deprecated: the Gateway keeps the field for wire compatibility and always
+   * returns null. DataAgent now runs as a system agent and reaches SQL through
+   * the MCP server, never through the old SQL-execution route.
+   */
+  service_ability?: Record<string, unknown> | null;
+  /**
+   * True for an administrator-granted system agent. `name` is then a per-user
+   * access alias and the entry is read-only: update, delete and export are
+   * rejected by the backend.
+   */
+  system_agent?: boolean;
+  /**
+   * The configured agent name (for example `data-agent`) behind `name`. New
+   * conversations address it in the URL; the backend resolves the caller's
+   * per-user alias only when a run is actually submitted.
+   */
+  system_agent_name?: string | null;
   soul?: string | null;
 }
 

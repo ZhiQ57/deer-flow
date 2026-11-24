@@ -31,7 +31,11 @@ import { useInfiniteProjectDocuments } from "@/core/projects/hooks";
 import type { ProjectDocument } from "@/core/projects/types";
 import type { Skill } from "@/core/skills/type";
 import { useInfiniteThreads } from "@/core/threads/hooks";
-import { agentNameOfThread, titleOfThread } from "@/core/threads/utils";
+import {
+  agentNameOfThread,
+  systemAgentOfThread,
+  titleOfThread,
+} from "@/core/threads/utils";
 import { isCompositionConfirmEnter, isIMEComposing } from "@/lib/ime";
 import { cn } from "@/lib/utils";
 
@@ -164,6 +168,7 @@ export function MentionPicker({
               threadId: thread.thread_id,
               title: titleOfThread(thread, untitled),
               agentName: agentNameOfThread(thread),
+              ...(systemAgentOfThread(thread) ? { systemAgent: true } : {}),
             },
           },
           selected,

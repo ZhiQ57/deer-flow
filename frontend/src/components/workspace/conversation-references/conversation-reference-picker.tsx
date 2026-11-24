@@ -19,7 +19,11 @@ import {
 import type { ConversationReference } from "@/core/conversation-references";
 import { useI18n } from "@/core/i18n/hooks";
 import { useThreads } from "@/core/threads/hooks";
-import { agentNameOfThread, titleOfThread } from "@/core/threads/utils";
+import {
+  agentNameOfThread,
+  systemAgentOfThread,
+  titleOfThread,
+} from "@/core/threads/utils";
 import { cn } from "@/lib/utils";
 
 type ConversationReferenceListProps = {
@@ -81,6 +85,11 @@ export function ConversationReferenceList({
                     // Preserve the source's agent identity so transcript chips
                     // link back to custom-agent conversations, not the default.
                     agentName: agentNameOfThread(thread),
+                    // A system thread's alias is suppressed above; only the
+                    // route family is recorded.
+                    ...(systemAgentOfThread(thread)
+                      ? { systemAgent: true }
+                      : {}),
                   })
                 }
                 value={`${title} ${thread.thread_id}`}

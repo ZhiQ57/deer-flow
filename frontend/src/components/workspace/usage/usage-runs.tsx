@@ -59,8 +59,12 @@ export function UsageRuns({
           {runs.map((run) => {
             // Match the Gateway's custom_agent_name normalization. The built-in
             // lead_agent and legacy rows without an assistant use normal chats.
+            // A system-agent run stores the per-user alias, which looks like a
+            // custom name; only the thread binding says it is a business chat.
             const agentName =
-              run.assistant_id && run.assistant_id !== "lead_agent"
+              run.assistant_id &&
+              run.assistant_id !== "lead_agent" &&
+              !run.system_agent
                 ? run.assistant_id.trim().toLowerCase().replaceAll("_", "-")
                 : undefined;
             const date = run.created_at ? new Date(run.created_at) : null;
@@ -80,6 +84,7 @@ export function UsageRuns({
                   <Link
                     href={pathOfThread(run.thread_id, {
                       agent_name: agentName,
+                      system_agent: run.system_agent,
                     })}
                     className="underline-offset-4 hover:underline"
                   >

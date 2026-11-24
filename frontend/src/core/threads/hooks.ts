@@ -121,8 +121,9 @@ export type ThreadStreamOptions = {
   /**
    * Assistant identity sent to the Gateway for run admission and execution.
    * Default-chat and sidecar callers use the lead agent; custom-agent pages
-   * pass their stable agent name so server-side capability checks see the same
-   * assistant that the runtime loads from the request context.
+   * pass their stable agent name. A system agent's conversation passes the
+   * configured name while new, then the alias bound in thread metadata; the
+   * Gateway resolves either to the caller's granted access name.
    */
   assistantId?: string;
   context: LocalSettings["context"];

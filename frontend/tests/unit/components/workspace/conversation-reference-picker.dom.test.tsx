@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ConversationReferenceList } from "@/components/workspace/conversation-references/conversation-reference-picker";
 import type { AgentThread } from "@/core/threads/types";
+import { THREAD_SYSTEM_AGENT_METADATA_KEY } from "@/core/threads/utils";
 
 const threads = [
   {
@@ -41,6 +42,17 @@ const threads = [
     values: { title: "Scribe notes" },
     metadata: { agent_name: "stale-agent" },
     context: { agent_name: "scribe" },
+  },
+  {
+    thread_id: "t-system",
+    updated_at: "2026-09-15T03:00:00Z",
+    values: { title: "Sales review" },
+    // A bound system-agent thread: the alias is a per-user capability, so the
+    // picker records only the route family.
+    metadata: {
+      agent_name: "data-agent-9f8e7d6c",
+      [THREAD_SYSTEM_AGENT_METADATA_KEY]: "data-agent-9f8e7d6c",
+    },
   },
 ] as unknown as AgentThread[];
 
@@ -168,6 +180,13 @@ describe("ConversationReferenceList", () => {
       threadId: "t-scribe",
       title: "Scribe notes",
       agentName: "scribe",
+    });
+    fireEvent.click(screen.getByText("Sales review"));
+    expect(onToggle).toHaveBeenCalledWith({
+      threadId: "t-system",
+      title: "Sales review",
+      // The alias stays server-side; only the route family is carried.
+      systemAgent: true,
     });
   });
 

@@ -21,10 +21,41 @@ export function isThreadArchived(thread: Pick<AgentThread, "metadata">) {
 // thread_meta constant and the E2E mock-api constant.
 export const THREAD_PROJECT_METADATA_KEY = "deerflow_project_id";
 
+// Server-written binding between a thread and the per-user access alias of a
+// system agent. Keep in sync with
+// ``app.gateway.system_agents.access.SYSTEM_AGENT_THREAD_BINDING_KEY``.
+export const THREAD_SYSTEM_AGENT_METADATA_KEY = "system_agent_access_name";
+
+// Business-agent conversations live under their own fixed route segment so a
+// system chat and an ordinary chat never share a URL. The per-user alias is
+// still never part of the URL: the route only says "this is a business chat".
+export const SYSTEM_AGENT_CHATS_PATH = "/workspace/system_agents/chats";
+
+/**
+ * The system-agent access alias bound to a thread, if any. Server-owned: a
+ * thread carrying this key belongs to a business agent, so its route must stay
+ * agent-agnostic even though the alias is also present in metadata.
+ */
+export function systemAgentOfThread(thread: {
+  metadata?: Record<string, unknown> | null;
+}): string | undefined {
+  const accessName = thread.metadata?.[THREAD_SYSTEM_AGENT_METADATA_KEY];
+  return typeof accessName === "string" && accessName ? accessName : undefined;
+}
+
 export type ChannelThreadSource = {
   type: "im_channel";
   provider: string;
   label: string;
+};
+
+type ThreadRouteContext = Pick<AgentThreadContext, "agent_name"> & {
+  /**
+   * The caller knows the target is a system-agent conversation. Needed when
+   * only a thread id is at hand: the alias is not in the URL and the thread
+   * metadata carrying the binding is not loaded.
+   */
+  system_agent?: boolean | null;
 };
 
 type ThreadRouteTarget =
@@ -38,11 +69,17 @@ type ThreadRouteTarget =
 /**
  * The custom agent owning a thread, from its run context first and then its
  * stored metadata; undefined for default-agent conversations.
+ *
+ * A system agent is deliberately reported as undefined: its name is a per-user
+ * alias resolved server-side at run time, never part of a URL.
  */
 export function agentNameOfThread(thread: {
   context?: Pick<AgentThreadContext, "agent_name"> | null;
   metadata?: Record<string, unknown> | null;
 }): string | undefined {
+  if (systemAgentOfThread(thread)) {
+    return undefined;
+  }
   const contextAgent = thread.context?.agent_name;
   if (contextAgent) {
     return contextAgent;
@@ -51,12 +88,27 @@ export function agentNameOfThread(thread: {
   return typeof metaAgent === "string" && metaAgent ? metaAgent : undefined;
 }
 
+/**
+ * The in-app path of a conversation. System-agent chats use the fixed
+ * `system_agents` segment; custom-agent chats live under their agent; every
+ * other thread uses the generic chat route.
+ */
 export function pathOfThread(
   thread: ThreadRouteTarget,
-  context?: Pick<AgentThreadContext, "agent_name"> | null,
+  context?: ThreadRouteContext | null,
 ) {
   const threadId = typeof thread === "string" ? thread : thread.thread_id;
   const encodedThreadId = encodeURIComponent(threadId);
+  // A bound thread carries the alias in metadata, but the alias is a per-user
+  // capability and must not enter a URL; only the route family says it is a
+  // business conversation.
+  const systemAgentThread =
+    typeof thread === "string"
+      ? context?.system_agent === true
+      : systemAgentOfThread(thread) !== undefined;
+  if (systemAgentThread) {
+    return `${SYSTEM_AGENT_CHATS_PATH}/${encodedThreadId}`;
+  }
   const agentName =
     typeof thread === "string"
       ? context?.agent_name

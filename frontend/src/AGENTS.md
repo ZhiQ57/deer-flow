@@ -90,7 +90,10 @@ pnpm test:e2e                    # Playwright, for anything that depends on a re
 - Server Components by default. `app/layout.tsx` reads no cookies and imports no
   chat-only styles, so the public `/` stays static.
 - Build chat paths with `core/threads/utils.ts::pathOfThread()`. It encodes agent
-  names and thread IDs.
+  names and thread IDs, and sends a system-agent thread to the fixed
+  `/workspace/system_agents/chats/{id}` segment because its alias is a per-user
+  run-time capability, not a URL segment. The new-chat entry stays
+  `/workspace/chats/new?agent={configured name}` until the first admitted run.
 - Streaming Markdown plugins come from the shared `core/streamdown` config. Keep
   wrapper behaviour in workspace components and leave the generated AI elements
   unedited.

@@ -118,9 +118,24 @@ export function AgentCard({ agent }: AgentCardProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // System agents are operator-owned and read-only: their name is a per-user
+  // access alias, so settings, export and delete would target a synthetic
+  // entry the backend rejects.
+  const isSystemAgent = agent.system_agent === true;
 
   function handleChat() {
-    router.push(`/workspace/agents/${agent.name}/chats/new`);
+    if (isSystemAgent) {
+      // Entry URLs carry the configured name; the per-user alias is resolved
+      // from the grant only when the first run is submitted.
+      const configuredName = agent.system_agent_name ?? agent.name;
+      router.push(
+        `/workspace/chats/new?agent=${encodeURIComponent(configuredName)}`,
+      );
+      return;
+    }
+    router.push(
+      `/workspace/agents/${encodeURIComponent(agent.name)}/chats/new`,
+    );
   }
 
   async function handleDelete() {
@@ -171,6 +186,11 @@ export function AgentCard({ agent }: AgentCardProps) {
                     {displayName}
                   </CardTitle>
                 </TruncatedTooltip>
+                {isSystemAgent && (
+                  <Badge variant="secondary" className="mt-0.5 text-xs">
+                    {t.agents.systemAgent}
+                  </Badge>
+                )}
                 {agent.model && (
                   <TruncatedBadge
                     label={agent.model}
@@ -219,36 +239,38 @@ export function AgentCard({ agent }: AgentCardProps) {
             <MessageSquareIcon className="mr-1.5 h-3.5 w-3.5" />
             {t.agents.chat}
           </Button>
-          <div className="flex gap-1">
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 shrink-0"
-              onClick={handleExport}
-              disabled={exporting}
-              title={t.agents.exportAgent}
-            >
-              <DownloadIcon className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 shrink-0"
-              onClick={() => setSettingsOpen(true)}
-              title={t.agents.settings}
-            >
-              <Settings2Icon className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="text-destructive hover:text-destructive h-8 w-8 shrink-0"
-              onClick={() => setDeleteOpen(true)}
-              title={t.agents.delete}
-            >
-              <Trash2Icon className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          {!isSystemAgent && (
+            <div className="flex gap-1">
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8 shrink-0"
+                onClick={handleExport}
+                disabled={exporting}
+                title={t.agents.exportAgent}
+              >
+                <DownloadIcon className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8 shrink-0"
+                onClick={() => setSettingsOpen(true)}
+                title={t.agents.settings}
+              >
+                <Settings2Icon className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="text-destructive hover:text-destructive h-8 w-8 shrink-0"
+                onClick={() => setDeleteOpen(true)}
+                title={t.agents.delete}
+              >
+                <Trash2Icon className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          )}
         </CardFooter>
       </Card>
 
