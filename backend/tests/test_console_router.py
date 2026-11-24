@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.gateway.routers import console
+from app.gateway.system_agents.access import SYSTEM_AGENT_THREAD_BINDING_KEY
 from deerflow.persistence.base import Base
 from deerflow.persistence.run.model import RunRow
 from deerflow.persistence.thread_meta.model import ThreadMetaRow
@@ -35,6 +36,11 @@ from deerflow.persistence.thread_meta.model import ThreadMetaRow
 # `datetime.now` to this same instant, keeping the router's view of "today"
 # (and active-run durations) aligned with these seed timestamps.
 NOW = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+
+# A per-user system-agent access alias as the thread store records it. The
+# listing must recognize it from the thread's binding, because on the wire it
+# is indistinguishable from a custom-agent name.
+SYSTEM_ACCESS_NAME = "data-agent-" + "4a7b2c9d"
 
 
 class _FrozenDatetime(datetime):
@@ -57,7 +63,7 @@ class _FrozenDatetime(datetime):
 def _seed_rows() -> tuple[list[ThreadMetaRow], list[RunRow]]:
     threads = [
         ThreadMetaRow(thread_id="t1", user_id="user-a", display_name="调研鹿角再生"),
-        ThreadMetaRow(thread_id="t2", user_id="user-a", display_name="Card assistant chat"),
+        ThreadMetaRow(thread_id="t2", user_id="user-a", display_name="Card assistant chat", metadata_json={SYSTEM_AGENT_THREAD_BINDING_KEY: SYSTEM_ACCESS_NAME}),
     ]
     runs = [
         RunRow(
@@ -202,6 +208,18 @@ class TestConsoleRuns:
         # Terminal run: duration from created→updated; active run: live elapsed > 0.
         assert by_id["r1"]["duration_seconds"] == pytest.approx(30.0, abs=1.0)
         assert by_id["r2"]["duration_seconds"] > 0
+        assert by_id["r2"]["system_agent"] is False
+        assert by_id["r5"]["system_agent"] is False  # no threads_meta row
+
+    def test_system_agent_thread_is_flagged(self, client):
+        resp = client.get("/api/console/runs", params={"limit": 5})
+        data = resp.json()
+        by_id = {r["run_id"]: r for r in data["runs"]}
+        # t2 is bound to a system agent; only the thread binding tells its runs
+        # apart from a custom agent's, because the run row stores the alias.
+        assert by_id["r1"]["system_agent"] is False
+        assert by_id["r3"]["system_agent"] is True
+        assert by_id["r4"]["system_agent"] is True
 
     def test_offset_pagination(self, client):
         resp = client.get("/api/console/runs", params={"limit": 3, "offset": 3})

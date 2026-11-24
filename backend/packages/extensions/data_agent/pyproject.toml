@@ -1,16 +1,15 @@
 [project]
 name = "deerflow-data-agent"
 version = "0.1.0"
-description = "DataAgent business prompts, intent labels and service ability"
+description = "DataAgent business prompts, intent labels and system-agent assembly"
 requires-python = ">=3.12"
 dependencies = [
     "deerflow-harness>=2.3.0.dev0,<2.4",
-    "deerflow-extension-api>=0.2.11,<0.3",
 ]
 
-[project.entry-points."deerflow.extensions"]
-# 官方 harness 尚未实现 service_ability 注册合同；不要将本包加入 config.yaml 的 plugins。
-data-agent = "data_agent.extension:install"
+# No ``deerflow.extensions`` entry point: this package is a service-agent
+# provider, not a plugin. The Gateway resolves ``build_data_agent`` by function
+# path from ``service_agents`` in config.yaml. Do not add it to ``plugins:``.
 
 [project.optional-dependencies]
 dev = ["pytest>=9,<10", "ruff>=0.14,<1"]
@@ -24,10 +23,10 @@ packages = [
     "data_agent",
     "data_agent.agents",
     "data_agent.agents.lead_agent",
+    "data_agent.agents.lead_agent.prompts",
     "data_agent.agents.middlewares",
     "data_agent.models",
-    "data_agent.prompts",
-    "data_agent.service",
+    "data_agent.skills",
     "data_agent.tools",
 ]
 
@@ -35,7 +34,7 @@ packages = [
 data_agent = "."
 
 [tool.setuptools.package-data]
-data_agent = ["deerflow-extension.json", "prompts/*.md"]
+"data_agent.agents.lead_agent" = ["prompts/*.md"]
 
 [tool.ruff]
 line-length = 240

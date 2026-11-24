@@ -12,6 +12,7 @@ matching the LangGraph Platform wire format expected by the
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import shutil
@@ -50,8 +51,10 @@ from app.gateway.services import (
     reserve_checkpoint_write,
     strip_server_owned_state_metadata,
 )
+from app.gateway.system_agents.access import SYSTEM_AGENT_THREAD_BINDING_KEY, enforce_system_agent_thread_access
 from app.gateway.utils import sanitize_log_param
 from deerflow.agents.thread_state import THREAD_STATE_REDUCER_FIELDS
+from deerflow.config.app_config import get_app_config
 from deerflow.config.paths import Paths, get_paths
 from deerflow.config.summarization_config import ContextSize
 from deerflow.persistence.thread_meta import PROJECT_FILTER_UNSET, THREAD_ARCHIVED_METADATA_KEY, THREAD_PINNED_METADATA_KEY, THREAD_PROJECT_METADATA_KEY, ThreadOwnershipConflictError
@@ -128,7 +131,7 @@ def _checkpoint_mode_http_error(exc: Exception, thread_id: str) -> HTTPException
 # the auth contextvar; this list closes the metadata-blob echo gap.
 # ``deerflow_origin`` marks a thread the server created for a schedule or an
 # extension; only the server sets it (``create_thread`` below, run admission).
-_SERVER_RESERVED_METADATA_KEYS: frozenset[str] = frozenset({"owner_id", "user_id", THREAD_PROJECT_METADATA_KEY, DEERFLOW_ORIGIN_KEY})
+_SERVER_RESERVED_METADATA_KEYS: frozenset[str] = frozenset({"owner_id", "user_id", THREAD_PROJECT_METADATA_KEY, DEERFLOW_ORIGIN_KEY, SYSTEM_AGENT_THREAD_BINDING_KEY})
 _SIDECAR_METADATA_KEY = "deerflow_sidecar"
 _BRANCH_METADATA_KEY = "deerflow_branch"
 _BRANCH_TITLE_SEQUENCE_METADATA_KEY = "branch_title_sequence"
@@ -1017,6 +1020,22 @@ async def _create_thread_locked(body: ThreadCreateRequest, request: Request, thr
         return _existing_thread_response(thread_id, existing_record)
 
     # Write thread_meta so the thread appears in /threads/search immediately
+    # A system-agent alias is a per-user capability: only its owner may bind a
+    # new thread to it. Ordinary agent names keep the pre-existing behavior.
+    assistant_id_for_gate = getattr(body, "assistant_id", None)
+    if isinstance(assistant_id_for_gate, str) and assistant_id_for_gate:
+        # The config read is blocking and hashes config.yaml; keep it off the
+        # event loop. A missing config means no system agents are configured.
+        try:
+            app_config = await asyncio.to_thread(get_app_config)
+        except FileNotFoundError:
+            app_config = None
+        if app_config is not None:
+            await enforce_system_agent_thread_access(
+                assistant_id_for_gate,
+                thread_owner_user_id or get_effective_user_id(),
+                app_config=app_config,
+            )
     from deerflow.persistence.projects import ProjectNotAssignableError
 
     try:
@@ -1160,6 +1179,14 @@ async def _branch_thread_with_reservation(
         "branch_parent_message_id": body.message_id,
         "branch_created_at": now,
     }
+    # A branch extends its source conversation, so it inherits the system-agent
+    # binding. Without it, branching a bound thread would produce an unbound
+    # copy that state reads treat as an ordinary thread after the source grant
+    # is revoked. The source accessor above already passed the state gate, so
+    # the caller holds an active grant for this alias.
+    source_binding = source_metadata.get(SYSTEM_AGENT_THREAD_BINDING_KEY)
+    if isinstance(source_binding, str) and source_binding:
+        branch_metadata[SYSTEM_AGENT_THREAD_BINDING_KEY] = source_binding
     # A branch extends its source conversation, so the new row inherits the
     # source thread's project membership — an unassigned branch would surface
     # under Recent chats instead of the source thread's project group. The

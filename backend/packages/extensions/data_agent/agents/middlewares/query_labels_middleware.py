@@ -106,6 +106,13 @@ _RESULT_FORMATS = frozenset(
 class QueryLabelsMiddleware(AgentMiddleware):
     """拦截标签声明工具并把结构化标签写入 runtime 状态。"""
 
+    def __init__(self) -> None:
+        super().__init__()
+        # ``create_agent`` folds middleware-declared tools into the bound
+        # toolset. DataAgent declares the label tool here (not in the explicit
+        # tool list) so the graph owns exactly one instance of it.
+        self.tools = [publish_query_labels_tool]
+
     @override
     def wrap_tool_call(
         self,

@@ -730,6 +730,55 @@ the existing Agent. Import is create-only and never restores runtime state.
 - `/api/agents` and `/api/user-profile` routes answer unexpected failures with a fixed `500` detail such as `{"detail": "Failed to get agent"}`; an unparsable agent `config.yaml` or a filesystem error names host paths, so the full exception stays in server logs
 - Scheduled-task create and update return `invalid_assistant` (422) with a fixed message when the selected agent's config cannot be loaded
 
+### System agent access
+
+System agents are configured by the operator under `service_agents` in
+`config.yaml`; each entry names a provider callable and its settings, and the
+Gateway syncs the definitions into the `system_agent_definitions` table at
+startup. A user reaches one only through an administrator-issued grant; the
+grant carries the user's personal access alias (`data-agent-<8 random
+characters>`), which is the `name` shown by `GET /api/agents`. The synthetic
+agent entry is read-only and reports the configured name separately as
+`system_agent_name`.
+
+New conversations address the configured name, for example
+`/workspace/chats/new?agent=data-agent` in the web client. A run may send either
+the configured name or the user's alias as `assistant_id`; admission resolves
+the caller's grant, rewrites the run to the alias, and binds the thread before
+any run or checkpoint is written. Once the first run is admitted, the web client
+shows the conversation at `/workspace/system_agents/chats/{thread_id}`; the alias
+itself never appears in a URL. The configured name alone is never runnable
+without a grant.
+
+All routes below require an administrator credential (session or PAT rules
+follow the normal admin check) and return 401/403 otherwise.
+
+| Method | Path | Effect |
+| --- | --- | --- |
+| `GET` | `/api/v1/admin/system-agents` | List configured system agents |
+| `GET` | `/api/v1/admin/system-agents/{agent_name}/grants` | List grants, including revoked rows |
+| `POST` | `/api/v1/admin/system-agents/{agent_name}/grants` | Grant a user; re-granting re-enables the same alias |
+| `DELETE` | `/api/v1/admin/system-agents/{agent_name}/grants/{user_id}` | Revoke; the alias stays reserved and can be re-enabled |
+| `GET` | `/api/v1/admin/system-agents/reserved-names` | Diagnostic list of names user agents may not take |
+
+Grant creation takes `{"user_id": "...", "expires_at": null}`. A response row
+contains `user_id`, `email`, `agent_name`, `access_name`, `enabled`,
+`granted_by`, `created_at`, `updated_at`, `expires_at`, `revoked_at` and
+`active`. Granting an unknown or disabled user returns 404/409. Re-granting
+reuses the same alias; aliases are stable and never rotate.
+
+Authorization is enforced on run admission, thread creation and branching.
+Denials use 403 with `code` =
+`system_agent_forbidden`, `system_agent_access_name_required`,
+`system_agent_identity_required`, `system_agent_assistant_id_mismatch`,
+`system_agent_thread_mismatch`, or 503 `system_agent_unavailable` /
+`system_agent_thread_binding_unavailable`. The same response is used for a
+missing, revoked, expired, or another user's alias so the alias cannot be
+probed. Checkpoint-state and history reads require the grant row and owner
+match but not an active grant: revocation and disabling the agent stop new runs
+and threads while the owner keeps read access to existing conversations for
+audit.
+
 ### Plugin Diagnostics
 
 `GET /api/plugins/diagnostics`

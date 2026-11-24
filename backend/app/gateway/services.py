@@ -39,13 +39,18 @@ from app.gateway.internal_auth import (
     get_trusted_internal_owner_user_id,
 )
 from app.gateway.knowledge_scope_admission import admit_message_knowledge_scope
-from app.gateway.modules.sql_execution.run_context import (
-    prepare_sql_execution_run_context,
-    register_sql_execution_run_context,
-    release_sql_execution_run_context,
-)
 from app.gateway.run_models import RunCreateRequest
 from app.gateway.run_origin import resolve_request_origin
+from app.gateway.system_agents.access import (
+    SYSTEM_AGENT_ACCESS_NAME_KEY,
+    SYSTEM_AGENT_GRANT_ID_KEY,
+    SYSTEM_AGENT_NAME_KEY,
+    SYSTEM_AGENT_THREAD_BINDING_KEY,
+    effective_agent_name,
+    enforce_system_agent_run_access,
+    enforce_system_agent_state_access,
+)
+from app.gateway.system_agents.registry import resolve_system_agent_definition
 from app.gateway.utils import sanitize_log_param
 from app.mcp_tasks.errors import PermanentNotificationError
 from deerflow.agents.human_input import read_human_input_response
@@ -60,7 +65,7 @@ from deerflow.agents.middlewares.tool_receipt import TOOL_RECEIPT_KEY, TOOL_RECE
 from deerflow.agents.middlewares.tool_transform_meta import TOOL_TRANSFORMS_KEY
 from deerflow.agents.middlewares.view_image_middleware import _IMAGE_CONTEXT_MESSAGE_MARKER_KEY
 from deerflow.config.agents_config import load_agent_config
-from deerflow.config.app_config import get_app_config
+from deerflow.config.app_config import AppConfig, get_app_config
 from deerflow.config.database_config import resolve_checkpoint_graph_cache_max
 from deerflow.knowledge_scope import KNOWLEDGE_SCOPE_KEY, KNOWLEDGE_SCOPE_RUNTIME_KEY
 from deerflow.mcp_scope import (
@@ -1077,6 +1082,11 @@ _SERVER_OWNED_RUNTIME_CONTEXT_KEYS: frozenset[str] = (
             PROJECT_CONTEXT_KEY,
             KNOWLEDGE_SCOPE_KEY,
             KNOWLEDGE_SCOPE_RUNTIME_KEY,
+            # System-agent admission stamps these after checking the DB grant.
+            # A client-supplied copy must never survive to the provider.
+            SYSTEM_AGENT_NAME_KEY,
+            SYSTEM_AGENT_ACCESS_NAME_KEY,
+            SYSTEM_AGENT_GRANT_ID_KEY,
         }
     )
     | SANDBOX_SERVER_OWNED_CONTEXT_KEYS
@@ -1352,10 +1362,11 @@ def resolve_agent_factory(assistant_id: str | None):
     same factory; the routing happens inside the assembly when it reads
     ``cfg["agent_name"]``.
 
-    The Gateway dispatcher selects DataAgent's package middleware from the
-    final, owner-scoped agent definition and delegates to the native assembler.
-    It returns ``LeadAgentAssembly``; consumers unwrap ``.graph``. Third-party
-    factories returning a bare graph remain supported by those consumers.
+    ``assemble_gateway_agent`` is a local dispatcher: a configured system-agent
+    alias is built by its own provider (``service_agents`` in ``config.yaml``),
+    and everything else delegates to the native lead assembler. It returns
+    ``LeadAgentAssembly``; consumers unwrap ``.graph``. Third-party factories
+    returning a bare graph remain supported by those consumers.
     """
     from app.gateway.agent_factory import assemble_gateway_agent
 
@@ -1884,6 +1895,27 @@ async def abuild_checkpoint_state_accessor(
     }
     if checkpoint_ns:
         kwargs["checkpoint_ns"] = checkpoint_ns
+    # The stored thread binding is authoritative: a caller-supplied
+    # assistant_id (or the default lead id) must not be able to make a
+    # system-agent thread look ordinary and skip the grant check. It also picks
+    # the schema used to materialize state, so use it for the graph build.
+    thread_assistant_id = await resolve_thread_assistant_id(request, thread_id)
+    if isinstance(thread_assistant_id, str) and thread_assistant_id:
+        kwargs["assistant_id"] = thread_assistant_id
+        gate_assistant_id = thread_assistant_id
+    else:
+        gate_assistant_id = assistant_id
+    # Fail closed before the graph build and before the full-mode raw-checkpoint
+    # fallback: both expose the thread's messages, so a revoked or foreign
+    # grant must not be able to read state through either path. The config read
+    # is blocking, so resolve it off-loop; an absent config means no system
+    # agents are configured and there is nothing to gate.
+    try:
+        state_app_config = await asyncio.to_thread(get_app_config)
+    except FileNotFoundError:
+        state_app_config = None
+    if state_app_config is not None:
+        await enforce_system_agent_state_access(gate_assistant_id, app_config=state_app_config)
     return await run_assembly(build_checkpoint_state_accessor, request, **kwargs)
 
 
@@ -1894,6 +1926,14 @@ async def resolve_thread_assistant_id(
     fail_closed: bool = False,
 ) -> str | None:
     """Return the assistant_id recorded in thread metadata, or ``None``.
+
+    A system-agent run on a thread the web client created without an
+    ``assistant_id`` records the alias in metadata (see
+    ``_bind_system_agent_thread``). The web client creates threads as
+    ``lead_agent`` before a run is chosen, so the binding must win over both the
+    empty and the default ``lead_agent`` value; only a binding-less thread
+    falls back to its recorded ``assistant_id``. The binding is authoritative
+    for later state reads, so a revoked grant can still be recognized.
 
     Missing records degrade to ``None`` (the default lead agent). Store
     failures do the same for read callers, while mutation callers set
@@ -1909,7 +1949,17 @@ async def resolve_thread_assistant_id(
         if fail_closed:
             raise
         return None
-    return record.get("assistant_id") if isinstance(record, dict) else None
+    if not isinstance(record, dict):
+        return None
+    metadata = record.get("metadata")
+    if isinstance(metadata, dict):
+        binding = metadata.get(SYSTEM_AGENT_THREAD_BINDING_KEY)
+        if isinstance(binding, str) and binding:
+            return binding
+    assistant_id = record.get("assistant_id")
+    if isinstance(assistant_id, str) and assistant_id:
+        return assistant_id
+    return None
 
 
 async def build_thread_checkpoint_state_accessor(
@@ -2197,10 +2247,98 @@ def _current_human_message(graph_input: object) -> HumanMessage | None:
     )
 
 
+async def _resolve_thread_assistant_for_admission(
+    request: Request,
+    thread_id: str,
+    *,
+    required: bool,
+) -> str | None:
+    """Read a thread's agent binding with a bounded wait.
+
+    Run admission needs the binding to reject running a different graph over a
+    system-agent thread. The read is bounded so a stalled metadata store cannot
+    hold the request open: an ordinary run then proceeds as before, while a
+    system-agent run fails closed with 503 because its state gate depends on
+    the binding.
+    """
+    try:
+        return await asyncio.wait_for(
+            resolve_thread_assistant_id(request, thread_id, fail_closed=required),
+            timeout=_THREAD_METADATA_SETUP_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001 — required means fail closed
+        if required:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "system_agent_thread_binding_unavailable", "message": "System agent authorization is temporarily unavailable"},
+            ) from exc
+        logger.warning("Failed to resolve the agent binding for thread %s", thread_id, exc_info=True)
+        return None
+
+
+async def _bind_system_agent_thread(
+    run_ctx: RunContext,
+    thread_id: str,
+    access_name: str,
+) -> None:
+    """Persist the system-agent alias on a thread created without one.
+
+    The web client creates a thread before choosing an agent, so the thread
+    metadata has no ``assistant_id``. Later state reads resolve the assistant
+    from metadata; without this binding a revoked grant would make the thread
+    look like an ordinary unbound conversation.
+
+    A thread already bound to a different assistant is rejected: running a
+    different graph over a system-agent checkpoint would expose its history.
+    The access name is stable for the life of a grant (revoke/re-grant reuses
+    it), so an exact match is the whole rule. The binding write is verified
+    because ``update_metadata`` is a no-op when the owner check fails.
+    """
+    thread_store = run_ctx.thread_store
+    try:
+        record = await thread_store.get(thread_id, user_id=None)
+        if record is None:
+            # The run worker creates the row with ``assistant_id=record.assistant_id``
+            # (the access name), so the binding is persisted either way.
+            return
+        stored = record.get("assistant_id")
+        if isinstance(stored, str) and stored and stored != _DEFAULT_ASSISTANT_ID and stored != access_name:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "thread_assistant_mismatch",
+                    "message": "This conversation is bound to a different agent",
+                },
+            )
+        owner = record.get("user_id")
+        await thread_store.update_metadata(
+            thread_id,
+            {SYSTEM_AGENT_THREAD_BINDING_KEY: access_name},
+            touch=False,
+            user_id=owner if isinstance(owner, str) else None,
+        )
+        refreshed = await thread_store.get(thread_id, user_id=None)
+        metadata = refreshed.get("metadata") if isinstance(refreshed, dict) else None
+        binding = metadata.get(SYSTEM_AGENT_THREAD_BINDING_KEY) if isinstance(metadata, dict) else None
+        if binding != access_name:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "system_agent_thread_binding_unavailable", "message": "Could not bind the conversation to this system agent"},
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — fail closed, the run cannot read state safely
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "system_agent_thread_binding_unavailable", "message": "Could not bind the conversation to this system agent"},
+        ) from exc
+
+
 async def _load_scope_agent_config(
     *,
     assistant_id: object,
     user_id: str | None,
+    app_config: AppConfig | None = None,
 ) -> Any | None:
     if not assistant_id or assistant_id == _DEFAULT_ASSISTANT_ID:
         return None
@@ -2209,6 +2347,12 @@ async def _load_scope_agent_config(
         if not isinstance(assistant_id, str):
             raise ValueError("agent_name must be a string")
         normalized = assistant_id.strip().lower().replace("_", "-")
+        # A system agent is assembled by its own provider and has no
+        # ``agents/<name>/config.yaml``. Returning None skips the per-user agent
+        # config load; authorization is enforced at run admission instead, so
+        # this early path cannot grant access.
+        if resolve_system_agent_definition(normalized, app_config) is not None:
+            return None
         return await asyncio.to_thread(
             load_agent_config,
             normalized,
@@ -2547,10 +2691,15 @@ async def start_run(
             await _load_scope_agent_config(
                 assistant_id=scope_assistant_id,
                 user_id=owner_user_id or (str(user.id) if user is not None else None),
+                app_config=run_ctx.app_config,
             )
             if not scope_runtime_config.get("is_bootstrap")
             else None
         )
+        # A system agent has no agents/<name>/config.yaml, so agent_config is
+        # None for it. Record the canonical configured name as the evidence
+        # agent id; admission has already authorized the routing alias.
+        system_agent_definition = resolve_system_agent_definition(scope_assistant_id, run_ctx.app_config) if isinstance(scope_assistant_id, str) else None
         # Keep the pre-default identity even when the agent is initially
         # unbound: adding a default must not reject an already-accepted retry.
         # The durable input still exposes the original accepted scope.
@@ -2594,7 +2743,37 @@ async def start_run(
             internal_owner_user=internal_owner_user,
             request_context=getattr(body, "context", None),
         )
-        prepared_sql_context = await prepare_sql_execution_run_context(config)
+        # Fail-closed system-agent gate: every entry point funnels through
+        # start_run, and this runs after the authenticated identity is stamped
+        # but before any thread/run row is created. Non-system agents return
+        # immediately. Direct SQL execution is gone: data-agent reaches SQL
+        # only through the MCP server's retrieval/execution tools.
+        requested_agent_name = effective_agent_name(config)
+        admission_app_config = run_ctx.app_config
+        system_agent_candidate = resolve_system_agent_definition(requested_agent_name, admission_app_config) if isinstance(requested_agent_name, str) and requested_agent_name else None
+        if system_agent_candidate is None and isinstance(body.assistant_id, str):
+            system_agent_candidate = resolve_system_agent_definition(body.assistant_id, admission_app_config)
+        thread_assistant_id = await _resolve_thread_assistant_for_admission(
+            request,
+            thread_id,
+            required=system_agent_candidate is not None,
+        )
+        system_agent_grant = await enforce_system_agent_run_access(
+            config,
+            assistant_id=body.assistant_id,
+            thread_assistant_id=thread_assistant_id,
+            app_config=admission_app_config,
+        )
+        if system_agent_grant is not None:
+            # The new-chat entry names the canonical agent (``data-agent``).
+            # Admission resolved the caller's database grant; from this point
+            # the run, thread row and checkpoint namespace use the per-user
+            # access alias, exactly like the existing alias-based flow.
+            body.assistant_id = system_agent_grant.access_name
+            # A thread the client created before choosing the agent has no
+            # assistant_id. Record the alias so every later state read resolves
+            # the same graph and applies the same grant check.
+            await _bind_system_agent_thread(run_ctx, thread_id, system_agent_grant.access_name)
 
         if scheduled_task_runtime is not None:
             run_ctx = replace(run_ctx, scheduled_task_runtime=dict(scheduled_task_runtime))
@@ -2916,7 +3095,11 @@ async def start_run(
                             evidence_origin=admitted_origin,
                             # Canonical agent keys, not routing aliases or display names.
                             # Bootstrap and unresolved legacy identities stay read-only.
-                            evidence_agent_id=(None if scope_runtime_config.get("is_bootstrap") else (_DEFAULT_ASSISTANT_ID if scope_assistant_id == _DEFAULT_ASSISTANT_ID else getattr(agent_config, "name", None))),
+                            evidence_agent_id=(
+                                None
+                                if scope_runtime_config.get("is_bootstrap")
+                                else (_DEFAULT_ASSISTANT_ID if scope_assistant_id == _DEFAULT_ASSISTANT_ID else (system_agent_definition.name if system_agent_definition is not None else getattr(agent_config, "name", None)))
+                            ),
                             run_id=admission_run_id,
                             **({"execution_fence": request.state.extension_execution_fence} if getattr(request.state, "extension_execution_fence", None) is not None else {}),
                         )
@@ -2995,14 +3178,10 @@ async def start_run(
                             )
                             if current_request_ids != validated_approval_request_ids:
                                 raise HTTPException(status_code=409, detail={"code": "no_pending_approval", "message": "No resumable pause exists for this thread"})
-                    # 前端手动 SQL 路由仍使用当前 Run 的能力上下文；模型/子代理
-                    # 执行 SQL 使用外部 MCP，不通过该上下文注入工具。
-                    register_sql_execution_run_context(prepared_sql_context, run_id=record.run_id)
                     # The stream lease was established before durable admission.
                     # Once resume persistence succeeds, keep task attachment
                     # await-free so cancellation cannot strand a pending row.
                     record.task = asyncio.create_task(worker)
-                    record.task.add_done_callback(lambda _completed_task, run_id=record.run_id: release_sql_execution_run_context(run_id))
                     if producer_lease_started:
                         transfer_producer_lease = _declared_bridge_method(
                             bridge,
@@ -3026,9 +3205,6 @@ async def start_run(
                             await asyncio.gather(task, return_exceptions=True)
                             if record.task is task:
                                 record.task = None
-                        # 释放 SQL 上下文必须幂等：任务已附着时 done 回调可能已释放，
-                        # 任务未创建或附着失败时由这里兜底。
-                        release_sql_execution_run_context(record.run_id)
                         await run_mgr.fail_start_if_pending(
                             record.run_id,
                             error=attachment_error,

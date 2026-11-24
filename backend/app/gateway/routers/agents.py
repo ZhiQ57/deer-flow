@@ -12,7 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.gateway.authz import require_permission
 from app.gateway.deps import get_config
 from app.gateway.persistent_writes import run_drained_write
-from app.gateway.service_ability import load_agent_service_ability
+from app.gateway.system_agents.access import authorize_system_agent_for_user
+from app.gateway.system_agents.registry import (
+    SystemAgentDefinition,
+    is_reserved_system_agent_name,
+    resolve_system_agent_definition,
+)
+from app.gateway.system_agents.store import SystemAgentGrant, get_system_agent_grant_store
 from deerflow.agents.memory.manager import get_memory_manager
 from deerflow.config.agents_api_config import get_agents_api_config
 from deerflow.config.agents_config import (
@@ -62,6 +68,13 @@ class AgentResponse(BaseModel):
     reasoning_effort: ReasoningEffort | None = Field(default=None, description="Per-agent reasoning-effort default (None = runtime default)")
     # ADD: 返回脱敏后的 service ability 元数据，供前端选择专属展示能力。
     service_ability: dict[str, object] | None = Field(default=None, description="Readonly sanitized service ability metadata")
+    # Local data-agent seam: true for an administrator-granted system agent.
+    # ``name`` is the per-user access alias and the agent is read-only.
+    system_agent: bool = Field(default=False, description="True when this entry is an administrator-managed system agent")
+    # The configured canonical name (``data-agent``). New-chat links use it so
+    # the URL never carries the per-user alias; admission resolves the alias
+    # from the database at send time.
+    system_agent_name: str | None = Field(default=None, description="Configured canonical name for an administrator-managed system agent")
     soul: str | None = Field(default=None, description="SOUL.md content")
 
 
@@ -237,9 +250,6 @@ def _agent_config_to_response(agent_cfg: AgentConfig, include_soul: bool = False
     if include_soul:
         soul = load_agent_soul(agent_cfg.name, user_id=user_id) or ""
 
-    # ADD: 回传可被前端接收的能力配置, 例如: 是否开启SQL执行.
-    service_ability = load_agent_service_ability(agent_cfg, user_id=user_id)
-
     return AgentResponse(
         name=agent_cfg.name,
         display_name=agent_cfg.display_name,
@@ -253,9 +263,67 @@ def _agent_config_to_response(agent_cfg: AgentConfig, include_soul: bool = False
         model_settings=agent_cfg.model_settings,
         thinking_enabled=agent_cfg.thinking_enabled,
         reasoning_effort=agent_cfg.reasoning_effort,
-        service_ability=service_ability.public_metadata() if service_ability is not None else None,
         soul=soul,
     )
+
+
+def _system_agent_response(definition: SystemAgentDefinition, grant: SystemAgentGrant) -> AgentResponse:
+    """Present a granted system agent in the custom-agent list shape.
+
+    The synthetic entry's ``name`` is the per-user access alias, which is what
+    the web client sends as ``assistant_id``. It has no files on disk and is
+    read-only: update/delete/export reject the name.
+    """
+    return AgentResponse(
+        name=grant.access_name,
+        display_name=definition.display_name,
+        description=definition.description,
+        model=definition.model,
+        tool_groups=list(definition.tool_groups) if definition.tool_groups else None,
+        skills=[],
+        soul="",
+        system_agent=True,
+        system_agent_name=definition.name,
+    )
+
+
+async def _system_agent_responses(user_id: str, app_config: AppConfig | None = None) -> list[AgentResponse]:
+    """Build visible system-agent entries from the user's active grants."""
+    resolved_app_config = app_config if app_config is not None else await asyncio.to_thread(_load_system_agent_config)
+    if resolved_app_config is None:
+        return []
+    store = get_system_agent_grant_store()
+    responses: list[AgentResponse] = []
+    for grant in await store.list_for_user(user_id):
+        if not grant.is_active():
+            continue
+        definition = resolve_system_agent_definition(grant.access_name, resolved_app_config)
+        if definition is None or definition.name != grant.agent_name or not definition.enabled:
+            continue
+        responses.append(_system_agent_response(definition, grant))
+    return responses
+
+
+def _load_system_agent_config() -> AppConfig | None:
+    """Load the config for system-agent lookups, or ``None`` when absent.
+
+    Without a config file no system agent can be configured; route lookups then
+    skip the reserved-name/visibility checks instead of failing. Runs are
+    unavailable in that state anyway.
+    """
+    try:
+        return get_app_config()
+    except FileNotFoundError:
+        return None
+
+
+def _reject_reserved_agent_name(name: str, app_config: AppConfig | None = None) -> None:
+    """Block a user agent from shadowing a system agent or its alias shape."""
+    if is_reserved_system_agent_name(name, app_config):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Agent name '{name}' is reserved by a system agent",
+        )
 
 
 def _build_agent_config(body: AgentCreateRequest, normalized_name: str, *, memory_enabled: bool = True) -> dict:
@@ -316,19 +384,28 @@ async def list_agents(request: Request) -> AgentsListResponse:
     _require_agents_api_enabled()
 
     user_id = get_effective_user_id()
+    app_config = await asyncio.to_thread(_load_system_agent_config)
+    system_agents = await _system_agent_responses(user_id, app_config) if app_config is not None else []
 
-    def _list() -> AgentsListResponse:
+    def _list() -> list[AgentResponse]:
         # Worker thread: the store read plus the per-agent SOUL read inside
         # _agent_config_to_response are filesystem IO (file backend) or DB round
         # trips (db backend) and must stay off the event loop.
         agents = list_custom_agents(user_id=user_id)
-        return AgentsListResponse(agents=[_agent_config_to_response(a, include_soul=True, user_id=user_id) for a in agents])
+        return [_agent_config_to_response(a, include_soul=True, user_id=user_id) for a in agents]
 
     try:
-        return await asyncio.to_thread(_list)
+        custom_agents = await asyncio.to_thread(_list)
     except Exception as e:
         logger.error(f"Failed to list agents: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to list agents")
+
+    # A pre-existing user agent that shadows a reserved name cannot run (run
+    # admission treats it as a system agent), so do not present it as usable.
+    if app_config is not None:
+        custom_agents = [agent for agent in custom_agents if not is_reserved_system_agent_name(agent.name, app_config)]
+    # System agents first: a granted user sees DataAgent as the natural default.
+    return AgentsListResponse(agents=[*system_agents, *custom_agents])
 
 
 @router.get(
@@ -370,6 +447,14 @@ async def check_agent_name(name: str, request: Request) -> dict:
     normalized = _normalize_agent_name(name)
     user_id = get_effective_user_id()
 
+    app_config = await asyncio.to_thread(_load_system_agent_config)
+    if app_config is not None and is_reserved_system_agent_name(normalized, app_config):
+        return {
+            "available": False,
+            "name": normalized,
+            "reason": "reserved by a system agent",
+        }
+
     # Availability is defined by the active backend and stays consistent with
     # create()'s conflict rule (file: per-user or legacy dir; db: a row). The
     # exists() probe is filesystem IO / a DB round trip, so keep it off the loop.
@@ -395,6 +480,7 @@ async def import_agent_package(body: AgentPackage, request: Request, name: str |
     _validate_agent_name(target_name)
     _validate_model_exists(body.agent.model)
     normalized_name = _normalize_agent_name(target_name)
+    await asyncio.to_thread(_reject_reserved_agent_name, normalized_name)
     user_id = get_effective_user_id()
 
     try:
@@ -424,6 +510,7 @@ async def export_agent_package(name: str, request: Request, response: Response) 
     _require_agents_api_enabled()
     _validate_agent_name(name)
     normalized_name = _normalize_agent_name(name)
+    await asyncio.to_thread(_reject_reserved_agent_name, normalized_name)
     user_id = get_effective_user_id()
 
     def _export() -> AgentPackage:
@@ -486,6 +573,14 @@ async def get_agent(name: str, request: Request) -> AgentResponse:
     name = _normalize_agent_name(name)
     user_id = get_effective_user_id()
 
+    # Administrator-granted system agents are read-only and fileless.
+    app_config = await asyncio.to_thread(_load_system_agent_config)
+    if app_config is not None:
+        system_agent = await authorize_system_agent_for_user(name, user_id, app_config=app_config)
+        if system_agent is not None:
+            return _system_agent_response(*system_agent)
+        _reject_reserved_agent_name(name, app_config)
+
     def _get() -> AgentResponse:
         # Worker thread: config read + SOUL read must stay off the event loop.
         agent_cfg = load_agent_config(name, user_id=user_id)
@@ -525,6 +620,7 @@ async def create_agent_endpoint(body: AgentCreateRequest, request: Request) -> A
     _validate_agent_name(body.name)
     _validate_model_exists(body.model)
     normalized_name = _normalize_agent_name(body.name)
+    await asyncio.to_thread(_reject_reserved_agent_name, normalized_name)
     user_id = get_effective_user_id()
 
     try:
@@ -560,6 +656,7 @@ async def update_agent(name: str, body: AgentUpdateRequest, request: Request) ->
     _require_agents_api_enabled()
     _validate_agent_name(name)
     name = _normalize_agent_name(name)
+    await asyncio.to_thread(_reject_reserved_agent_name, name)
     user_id = get_effective_user_id()
 
     try:
@@ -791,6 +888,7 @@ async def delete_agent(name: str, request: Request) -> None:
     _require_agents_api_enabled()
     _validate_agent_name(name)
     name = _normalize_agent_name(name)
+    await asyncio.to_thread(_reject_reserved_agent_name, name)
     user_id = get_effective_user_id()
 
     try:

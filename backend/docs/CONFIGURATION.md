@@ -956,6 +956,52 @@ With `backend: db`, retained legacy files do not block HTTP or `update_agent`
 updates to the imported SQL definitions. With `backend: file`, shared legacy
 agents still require the user-isolation migration before they can be updated.
 
+### Service agents
+
+`service_agents` declares operator-owned business agents. The Gateway validates
+each entry, syncs the definitions into the `system_agent_definitions` table at
+startup, and resolves the provider callable only when a run is assembled, so
+the business package is never imported statically by the Gateway. Config
+changes require a Gateway restart. With the in-memory database backend the
+definitions are not synced, and the SQL grant store is unavailable.
+
+```yaml
+service_agents:
+  - name: data-agent
+    display_name: "数据问答智能体"
+    description: "..."
+    enabled: true
+    provider: data_agent.agents.lead_agent.agent:build_data_agent
+    settings:
+      subagent_enabled: true
+      memory_enabled: true
+      default_model: all
+      mcp_plugins: ["all", "vfssql-mcp"]
+```
+
+- `name` must match `[a-z0-9][a-z0-9-]{0,62}`. The bare name and the
+  `<name>-<8 lowercase alphanumerics>` alias shape are reserved, so a user
+  agent cannot shadow them.
+- `provider` is `module:callable`. The callable receives
+  `(config, *, settings, app_config)` and returns the assembled graph. A
+  missing or non-callable provider surfaces as a 503 when the agent is used.
+  The provider must not import `app.*`.
+- Entry-level `display_name`, `description`, `model`, `default_model` and
+  `tool_groups` are folded into `settings`; unknown settings keys are rejected
+  by the provider's own model.
+- `default_model: all` (also `""`/`*`) means no model is pinned. The value is a
+  default, not a restriction: users may select any configured model for a run.
+  A concrete name is only the starting selection.
+- `mcp_plugins: ["all", ...]` disables MCP filtering, so every installed MCP
+  plugin is available; names beside `"all"` do not narrow it. A list without
+  `"all"` limits the agent to those MCP installation IDs. Omit the key to keep
+  the all-enabled default.
+- Access is granted per user through the admin API; see
+  [System agent access](API.md#system-agent-access). New conversations use
+  `/workspace/chats/new?agent=<name>` and resolve the user's alias when the
+  first run is submitted; from then on the web client shows the thread at
+  `/workspace/system_agents/chats/{thread_id}`.
+
 ### Tools
 
 Configure specific tools available to the agent:

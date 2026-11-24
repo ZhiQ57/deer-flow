@@ -4,7 +4,9 @@ DataAgent 将自然语言报表需求发布为七类意图标签。用户可以�
 
 ## 使用
 
-在「智能体」页面选择 `data-agent` 并打开对话。例如发送：
+管理员先在 `POST /api/v1/admin/system-agents/data-agent/grants` 为用户授权。
+授权后该用户的「智能体」页面会出现只读的「Data Agent」条目，其内部名称是
+个人访问别名 `data-agent-<8 位随机字符>`；选择它并打开对话即可。例如发送：
 
 > 仅展示查询意图标签，不查询数据库：查询主题为 COS 统计，查询对象为患者和治疗周期。按治疗类型分组，统计治疗周期数和 Gn 平均天数。治疗类型为 IVF 或 ICSI-ET；取卵日期从 2026-01-01 到 2026-01-31，按月统计，按治疗周期数降序，最多返回 10 组。结果字段为治疗类型、治疗周期数、Gn 平均天数，以数据表格展示。
 
@@ -40,7 +42,7 @@ DataAgent 将自然语言报表需求发布为七类意图标签。用户可以�
 
 ## 分层业务提示词
 
-业务文本统一位于 `backend/packages/extensions/data_agent/prompts/`，按以下顺序构建：
+业务文本统一位于 `backend/packages/extensions/data_agent/agents/lead_agent/prompts/`，按以下顺序构建：
 
 | 文件 | 职责 |
 | --- | --- |
@@ -51,9 +53,20 @@ DataAgent 将自然语言报表需求发布为七类意图标签。用户可以�
 
 `clarification.md` 独立成层，便于后续对澄清行为做 A/B 实验；删除或替换该层不影响标签合同与检索规则。`build_data_agent_prompt()` 使用安装包资源读取文件，与工作目录无关；wheel 包含这四个 Markdown 文件。缺失或空文件会使装配失败，不会静默采用部分规则。构建结果在进程内缓存，修改提示词后须重启 Gateway。
 
-Gateway 对最终选中的、具有 DataAgent 能力的 `data-agent` lead 运行追加专用配置式中间件，再委托官方装配器。中间件用包内业务文本替换原系统提示词中的独立 SOUL 块，保留宿主授权、沙箱、动态上下文、消息元数据及操作员覆盖。默认会话、其他 Agent、bootstrap 和子代理不加载这份业务提示词。未带业务能力的同名私人定义仍按普通 Custom Agent 运行。
+DataAgent 是管理员配置的系统级智能体，不是用户私有的 Custom Agent。
+`config.yaml` 的 `service_agents` 条目把 `provider` 指向
+`data_agent.agents.lead_agent.agent:build_data_agent`；Gateway 按
+`module:callable` 加载本包，由本包复用官方模型、工具、授权与中间件模块组装
+执行链，再追加业务提示词和 `QueryLabelsMiddleware`。Gateway 不静态导入业务
+包，所以同步上游不会丢失业务代码。默认会话、其他 Agent、bootstrap 和子代理
+继续走官方 `assemble_lead_agent`。
 
-这条路径保留官方 harness 原样代码，通过本地可编辑安装的 `data_agent` 包实现。不要为此将 `data_agent.extension:install` 加到官方宿主的 `plugins:`：旧安装入口要求官方宿主未实现的 `service_ability` 注册合同。当前 Gateway 桥接支持文件式 Agent 定义；数据库式 AgentStore 尚不能提供这个扩展字段。
+新会话入口使用裸名 `/workspace/chats/new?agent=data-agent`；真正发送时，运行
+准入从数据库解析调用者的访问别名、重写 run 并绑定线程，之后该会话固定在
+`/workspace/system_agents/chats/{thread_id}`（URL 不出现别名）。运行准入、线程
+创建与分支要求有效授权；撤销授权后立即禁止新 run，但所有者仍可读取历史会话
+用于审计。管理员接口见 [API.md](API.md)。不要把本包加到 `plugins:`：它不是
+官方扩展，`service_ability` 贡献已停用，生产路径不再读取该配置块。
 
 ## 工具与消息合同
 
@@ -98,10 +111,13 @@ Gateway 对最终选中的、具有 DataAgent 能力的 `data-agent` lead 运行
 
 ```bash
 cd backend
-uv run --no-sync python -m pytest tests/test_data_agent_extension.py tests/test_data_agent_prompts.py tests/test_data_agent_intent_labels.py tests/test_data_agent_runtime_middleware.py tests/test_gateway_data_agent_runtime.py -q
+uv run python -m pytest tests/test_gateway_data_agent_runtime.py tests/test_system_agents.py \
+  tests/test_data_agent_prompts.py tests/test_data_agent_intent_labels.py -q
 cd ../frontend
 python ../scripts/pnpm.py rstest run data-agent.test.ts query-intent-card.dom.test.tsx incremental-stream-state.dom.test.tsx tests/unit/core/messages/utils.test.ts
 python ../scripts/pnpm.py check
 ```
 
-实际页面验收应从智能体列表选择 DataAgent、发送新的标签请求，再检查卡片内容和刷新后的显示；静态样例不能替代这一步。
+实际页面验收应由管理员授权一个用户，以该用户打开智能体列表选择「Data
+Agent」、发送新的标签请求，再检查卡片内容和刷新后的显示；静态样例不能替代
+这一步。撤销该用户授权后，旧会话的运行与状态读取应立即返回 403。

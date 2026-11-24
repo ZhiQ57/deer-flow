@@ -848,6 +848,15 @@ async def langgraph_runtime(app: FastAPI, startup_config: AppConfig) -> AsyncGen
         stack.push_async_callback(close_engine)
         await init_engine_from_config(config.database)
 
+        # Local business seam: the system-agent definition and grant tables are
+        # declared on a private MetaData (outside the harness migration chain),
+        # so create them idempotently here and snapshot the configured service
+        # agents. Memory backend: no-op; grants stay in memory.
+        from app.gateway.system_agents.schema import ensure_system_agent_schema, sync_system_agent_definitions
+
+        await ensure_system_agent_schema()
+        await sync_system_agent_definitions(config)
+
         app.state.checkpointer = await stack.enter_async_context(make_checkpointer(config))
         app.state.store = await stack.enter_async_context(make_store(config))
 

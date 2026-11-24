@@ -75,6 +75,30 @@ replay, archive), [run event stream](../../docs/RUN_EVENT_STREAM.md),
 - **Thread membership in a project** is written by thread creation, branching and
   the explicit move route. Run admission reads it and never changes it.
 
+## Service agents
+
+Operators declare business agents under `service_agents` in `config.yaml`; each
+entry names a provider callable (`module:callable`) and its `settings`. Startup
+syncs definitions into `system_agent_definitions`, and the Gateway resolves the
+callable by path without importing the package.
+
+- **One assembly seam.** `agent_factory.assemble_gateway_agent` routes a system
+  agent run to its provider, otherwise to the untouched `assemble_lead_agent`;
+  keep the `LOCAL BUSINESS SEAM` branch on merge.
+- **Canonical entry, alias runs.** New chats open
+  `/workspace/chats/new?agent=<configured name>`. Admission resolves the
+  caller's grant, rewrites `assistant_id` to the per-user alias, and binds the
+  thread before any run row is written; a bare name is only a selector. The web
+  client then shows the thread at `/workspace/system_agents/chats/{id}`. Gate in
+  `system_agents.access`, not RBAC (fail-open without a policy).
+- **Admission versus audit.** Runs, thread creation and branching require an
+  active grant. Checkpoint-state and history reads require the grant row and
+  owner match only, so revocation stops new work while the owner keeps reading.
+- **Thread binding.** The first admitted run writes
+  `metadata.system_agent_access_name`, which `resolve_thread_assistant_id`
+  prefers; clients cannot set it, branches inherit it, and aliases are stable
+  (re-granting reuses them; no rotation).
+
 ## Lifecycle
 
 - **Shutdown order matters.** `lifespan` drains runs and extensions first, then

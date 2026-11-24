@@ -672,7 +672,14 @@ class TestAgentsAPI:
             json=package,
         )
         assert imported.status_code == 201
-        assert imported.json() == {**payload, "name": "research-lead-copy", "knowledge_scope": None, "service_ability": None}
+        assert imported.json() == {
+            **payload,
+            "name": "research-lead-copy",
+            "knowledge_scope": None,
+            "service_ability": None,
+            "system_agent": False,
+            "system_agent_name": None,
+        }
 
     def test_agent_package_excludes_runtime_state_and_operator_github_binding(self, agent_client, tmp_path):
         assert agent_client.post("/api/agents", json={"name": "portable", "soul": "Portable soul"}).status_code == 201
@@ -891,8 +898,8 @@ class TestAgentsAPI:
         soul_agent = next(a for a in agents if a["name"] == "soul-agent")
         assert soul_agent["soul"] == "My soul content"
 
-    def test_list_agents_returns_only_sanitized_data_agent_ability(self, agent_client):
-        """Agents API 可识别 DataAgent，但不得返回 DSN 引用、Schema 列表或连接参数。"""
+    def test_list_agents_ignores_obsolete_service_ability(self, agent_client):
+        """旧 service_ability 合同已停用：配置里的块不再解析，也不得泄露连接参数。"""
         _write_agent(
             agent_client._tmp_path,  # type: ignore[attr-defined]
             "data-agent",
@@ -922,19 +929,11 @@ class TestAgentsAPI:
 
         assert response.status_code == 200
         data_agent = next(item for item in response.json()["agents"] if item["name"] == "data-agent")
-        assert data_agent["service_ability"] == {
-            "type": "data-agent",
-            "version": 1,
-            "enabled": True,
-            "enable_sql_rag": True,
-            "data_source_id": "text2sql-mysql-local",
-            "source_binding_mode": "logical_data_source",
-            "confirmation_mode": "on_ambiguity",
-            "min_auto_confidence": 0.85,
-            "sql_subagent_name": "sql-subagent",
-            "database_type": "mysql",
-            "sql_execution_enabled": True,
-        }
+        # The system agent now comes from ``service_agents`` in config.yaml and
+        # carries ``system_agent: true`` with a per-user access name. A
+        # user-created name never carries service_ability metadata.
+        assert data_agent["service_ability"] is None
+        assert data_agent["system_agent"] is False
         assert "DATA_AGENT_MYSQL_DSN" not in str(data_agent)
         assert "femalediagnosticinfo" not in str(data_agent)
 

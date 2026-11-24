@@ -32,9 +32,11 @@ def test_prompt_layers_are_the_four_ordered_business_layers():
 def test_prompt_is_built_from_all_layers_independent_of_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     prompt = build_data_agent_prompt()
-    markers = [f"<!-- data_agent/prompts/{filename} -->" for filename in prompt_module.PROMPT_LAYERS]
-    assert all(prompt.count(marker) == 1 for marker in markers)
-    assert [prompt.index(marker) for marker in markers] == sorted(prompt.index(marker) for marker in markers)
+    assert prompt.startswith("<data_agent_system>")
+    assert prompt.rstrip().endswith("</data_agent_system>")
+    tags = [f"<{layer.tag}>" for layer in prompt_module.PROMPT_LAYER_SPECS]
+    assert all(prompt.count(tag) == 1 for tag in tags)
+    assert [prompt.index(tag) for tag in tags] == sorted(prompt.index(tag) for tag in tags)
     assert "publish_intent_labels" in prompt
     assert "labels` 是一个对象，不是数组" in prompt
     assert "next_step" in prompt
@@ -52,8 +54,8 @@ def test_prompt_is_built_from_all_layers_independent_of_working_directory(tmp_pa
 def test_clarification_layer_defines_the_native_ask_clarification_contract():
     """Ambiguity handling reuses the host tool instead of the retired approval flow."""
     prompt = build_data_agent_prompt()
-    start = prompt.index("<!-- data_agent/prompts/clarification.md -->")
-    end = prompt.index("<!-- data_agent/prompts/retrieval_guide.md -->")
+    start = prompt.index("<Clarification>")
+    end = prompt.index("<Workflow>")
     section = prompt[start:end]
 
     assert "## 何时澄清" in section
@@ -69,8 +71,8 @@ def test_clarification_layer_defines_the_native_ask_clarification_contract():
 def test_intent_route_layer_uses_next_step_instead_of_the_retired_approval_fields():
     """The label layer no longer describes approval_required/flow_id/next_tool."""
     prompt = build_data_agent_prompt()
-    start = prompt.index("<!-- data_agent/prompts/intent_route.md -->")
-    end = prompt.index("<!-- data_agent/prompts/clarification.md -->")
+    start = prompt.index("<Intent_route>")
+    end = prompt.index("<Clarification>")
     section = prompt[start:end]
 
     assert "next_step" in section

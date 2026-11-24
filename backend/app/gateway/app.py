@@ -21,7 +21,6 @@ from app.gateway.config import get_gateway_config
 from app.gateway.csrf_middleware import CORS_EXPOSED_HEADERS, CSRFMiddleware, get_configured_cors_origins
 from app.gateway.deps import langgraph_runtime, multi_process_deployment
 from app.gateway.health import READINESS_CHECKPOINTER_CONFIG_ATTR, READINESS_PROVISIONER_URL_ATTR, readiness_payload
-from app.gateway.modules.sql_execution.router import router as sql_execution_router
 from app.gateway.routers import (
     agents,
     artifacts,
@@ -1153,10 +1152,6 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
                 "description": "Access and download thread artifacts and generated files",
             },
             {
-                "name": "sql-execution",
-                "description": "Validate and execute DataAgent read-only SQL code blocks",
-            },
-            {
                 "name": "uploads",
                 "description": "Upload and manage user files for threads",
             },
@@ -1348,9 +1343,12 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
     # Admin user management (list + role assignment; RFC #4063 / #3462 gap 2).
     # Registered only when auth is enabled — the surface is meaningless (and
     # the guards unreachable) without authenticated callers.
-    from app.gateway.routers import admin_users
+    from app.gateway.routers import admin_system_agents, admin_users
 
     app.include_router(admin_users.router)
+    # System-agent grants (local data-agent seam): admin-gated, reuses the
+    # same authenticated admin check as user management.
+    app.include_router(admin_system_agents.router)
 
     # MCP API is mounted at /api/mcp
     app.include_router(capabilities.router)
@@ -1379,10 +1377,6 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
 
     # Browser API is mounted at /api/threads/{thread_id}/browser
     app.include_router(browser.router)
-
-    # DataAgent SQL API remains available for the frontend manual Execute button.
-    # Model and SubAgent SQL calls use the external MCP server instead.
-    app.include_router(sql_execution_router)
 
     # Uploads API is mounted at /api/threads/{thread_id}/uploads
     app.include_router(uploads.router)

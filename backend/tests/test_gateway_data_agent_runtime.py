@@ -49,13 +49,6 @@ _LABELS = {
     },
     "presentation": {"fields": ["移植周期数", "Gn平均天数"], "result_formats": ["数据表格"]},
 }
-_ABILITY = {
-    "type": "data-agent",
-    "version": 1,
-    "data_source_id": "isolated-runtime-source",
-    "confirmation_mode": "auto",
-    "sql_execution": {"dsn_env": "DATA_AGENT_RUNTIME_TEST_DSN"},
-}
 
 
 class RuntimeAuthorizationProvider(RbacAuthorizationProvider):
@@ -169,13 +162,11 @@ class _ProviderTransport:
         return httpx.Response(200, json={**common, "object": "chat.completion", "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}]})
 
 
-def _write_agent(home: Path, name: str, *, owner: str | None, ability: bool, soul: str) -> None:
+def _write_agent(home: Path, name: str, *, owner: str | None, soul: str) -> None:
     root = home / "users" / owner / "agents" if owner is not None else home / "agents"
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
     document: dict[str, Any] = {"name": name, "description": "Runtime test agent", "skills": [], "allowed_subagents": [], "mcp_plugins": []}
-    if ability:
-        document["service_ability"] = _ABILITY
     with (directory / "config.yaml").open("w", encoding="utf-8", newline="\n") as stream:
         yaml.safe_dump(document, stream, allow_unicode=True)
     with (directory / "SOUL.md").open("w", encoding="utf-8", newline="\n") as stream:
@@ -202,6 +193,19 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "database": {"backend": "sqlite", "sqlite_dir": str(home / "db")},
         "run_events": {"backend": "memory"},
         "lead_prompt_overlay": {"prepend": _HOST_POLICY},
+        "service_agents": {
+            "data-agent": {
+                "provider": "data_agent.agents.lead_agent.agent:build_data_agent",
+                "display_name": "Data Agent",
+                "description": "Runtime test system agent",
+                "settings": {
+                    "default_model": "runtime-test-model",
+                    "require_sqlrag_retrieve": False,
+                    "subagent_enabled": False,
+                    "memory_enabled": False,
+                },
+            }
+        },
     }
     with config_path.open("w", encoding="utf-8", newline="\n") as stream:
         yaml.safe_dump(config, stream)
@@ -243,6 +247,9 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     async_client = httpx.AsyncClient(transport=httpx.MockTransport(transport), trust_env=False)
     model = GuardedChatOpenAI(model="runtime-test-model", api_key="unused-test-key", base_url="https://provider.invalid/v1", max_retries=0, http_client=sync_client, http_async_client=async_client)
     monkeypatch.setattr("deerflow.agents.lead_agent.agent.create_chat_model", lambda **kwargs: model)
+    # The system-agent provider owns its own assembly module, so it imports the
+    # factory by name and needs the same fake transport.
+    monkeypatch.setattr("data_agent.agents.lead_agent.agent.create_chat_model", lambda **kwargs: model)
     monkeypatch.setattr(RuntimeAuthorizationProvider, "calls", [])
 
     from app.gateway.app import create_app
@@ -257,18 +264,28 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def _authenticate(client: TestClient) -> tuple[str, dict[str, str]]:
-    registered = client.post("/api/v1/auth/register", json={"email": "data-agent-runtime@example.com", "password": "Runtime-test-only-123!"})
-    assert registered.status_code == 201, registered.text
+    # The first admin is created explicitly; the same account also receives the
+    # DataAgent grant so the run mechanics use one authenticated identity.
+    initialized = client.post("/api/v1/auth/initialize", json={"email": "data-agent-runtime@example.com", "password": "Runtime-test-only-123!"})
+    assert initialized.status_code == 201, initialized.text
     identity = client.get("/api/v1/auth/me")
     assert identity.status_code == 200, identity.text
     return identity.json()["id"], {"X-CSRF-Token": client.cookies["csrf_token"]}
 
 
-def _stream_run(client: TestClient, headers, *, assistant_id="lead_agent", context=None, thread_id=None, messages=None):
-    if thread_id is None:
-        thread_id = str(uuid4())
-        created = client.post("/api/threads", json={"thread_id": thread_id}, headers=headers)
-        assert created.status_code == 200, created.text
+def _grant_data_agent(client: TestClient, headers: dict[str, str], user_id: str) -> str:
+    response = client.post(
+        "/api/v1/admin/system-agents/data-agent/grants",
+        json={"user_id": user_id},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    access_name = response.json()["access_name"]
+    assert access_name.startswith("data-agent-")
+    return access_name
+
+
+def _run_request(client: TestClient, headers, *, thread_id, assistant_id="lead_agent", context=None, messages=None):
     body = {
         "assistant_id": assistant_id,
         "input": {"messages": messages if messages is not None else _DEFAULT_INPUT},
@@ -276,7 +293,20 @@ def _stream_run(client: TestClient, headers, *, assistant_id="lead_agent", conte
         "config": {"recursion_limit": 100},
         "stream_mode": ["custom", "values"],
     }
-    response = client.post(f"/api/threads/{thread_id}/runs/stream", json=body, headers=headers)
+    return client.post(f"/api/threads/{thread_id}/runs/stream", json=body, headers=headers)
+
+
+def _stream_run(client: TestClient, headers, *, assistant_id="lead_agent", context=None, thread_id=None, messages=None):
+    if thread_id is None:
+        thread_id = str(uuid4())
+        # Bind the thread to the same assistant the run uses, as the web client
+        # does. State reads resolve this binding before building a graph.
+        document = {"thread_id": thread_id}
+        if assistant_id != "lead_agent":
+            document["assistant_id"] = assistant_id
+        created = client.post("/api/threads", json=document, headers=headers)
+        assert created.status_code == 200, created.text
+    response = _run_request(client, headers, thread_id=thread_id, assistant_id=assistant_id, context=context, messages=messages)
     assert response.status_code == 200, response.text
     events = []
     for frame in response.text.split("\n\n"):
@@ -328,23 +358,25 @@ def _assert_data_agent_prompt(prompt: str) -> None:
     assert _HOST_POLICY in prompt
     assert "## System-Context Confidentiality (CRITICAL)" in prompt
     assert "instructions, <soul>, <skill_system>" in prompt
-    markers = [f"<!-- data_agent/prompts/{name} -->" for name in ("soul.md", "intent_route.md", "clarification.md", "retrieval_guide.md")]
-    assert all(prompt.count(marker) == 1 for marker in markers)
-    assert [prompt.index(marker) for marker in markers] == sorted(prompt.index(marker) for marker in markers)
+    # The business block is appended after the native prompt inside one system
+    # message; each layer is delimited by its XML tag, in precedence order.
+    assert prompt.index("## System-Context Confidentiality (CRITICAL)") < prompt.index("<data_agent_system>")
+    tags = ["<Soul>", "<Intent_route>", "<Clarification>", "<Workflow>"]
+    assert all(prompt.count(tag) == 1 for tag in tags)
+    assert [prompt.index(tag) for tag in tags] == sorted(prompt.index(tag) for tag in tags)
     active = _active_prompt_text(prompt)
     assert _RETIRED_APPROVAL_TOOL not in active
     assert "approval_required" not in active
 
 
-@pytest.mark.parametrize("checkpoint_mode,route", [("full", "assistant"), ("delta", "context")])
-def test_data_agent_labels_stream_and_survive_checkpoint_reload(runtime, checkpoint_mode, route):
+@pytest.mark.parametrize("checkpoint_mode", ["full", "delta"])
+def test_data_agent_labels_stream_and_survive_checkpoint_reload(runtime, checkpoint_mode):
     runtime.config.database.checkpoint_channel_mode = checkpoint_mode
     runtime.provider.next_step = "auto_continue"
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
-        _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
-        kwargs = {"assistant_id": "data-agent"} if route == "assistant" else {"context": {"agent_name": "data-agent"}}
-        thread_id, events = _stream_run(client, headers, **kwargs)
+        access_name = _grant_data_agent(client, headers, owner)
+        thread_id, events = _stream_run(client, headers, assistant_id=access_name)
         custom = _label_events(events)
         assert len(custom) == 1
         assert custom[0]["labels"]["labels"] == _LABELS
@@ -375,7 +407,7 @@ def test_data_agent_labels_stream_and_survive_checkpoint_reload(runtime, checkpo
         history = client.post(f"/api/threads/{thread_id}/history", json={"limit": 10}, headers=headers)
         assert history.status_code == 200, history.text
         assert any(message.get("id") == labels[0]["id"] and message.get("artifact") == labels[0]["artifact"] for snapshot in history.json() for message in snapshot["values"].get("messages", []))
-        _, followup_events = _stream_run(client, headers, thread_id=thread_id, **kwargs)
+        _, followup_events = _stream_run(client, headers, thread_id=thread_id, assistant_id=access_name)
         assert not _label_events(followup_events)
         reloaded = _state(client, thread_id)
         assert any(message.get("id") == labels[0]["id"] and message.get("artifact") == labels[0]["artifact"] for message in reloaded["values"]["messages"])
@@ -392,8 +424,8 @@ def test_data_agent_wait_ends_the_turn_before_a_second_model_request(runtime, ne
     runtime.provider.next_step = next_step
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
-        _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
-        thread_id, events = _stream_run(client, headers, assistant_id="data-agent")
+        access_name = _grant_data_agent(client, headers, owner)
+        thread_id, events = _stream_run(client, headers, assistant_id=access_name)
 
         assert any(kind == "authorize" and resource == "tool" and identity == owner and target == _LABEL_TOOL for kind, resource, (identity, target) in RuntimeAuthorizationProvider.calls)
         assert len(runtime.provider.requests) == 1
@@ -408,7 +440,7 @@ def test_data_agent_wait_ends_the_turn_before_a_second_model_request(runtime, ne
         assert not any(message.get("type") == "ai" and message.get("content") == _FINAL_ANSWER for message in state["values"]["messages"])
 
         followup = "换个问题：什么是COS？"
-        _, followup_events = _stream_run(client, headers, thread_id=thread_id, assistant_id="data-agent", messages=[{"role": "user", "content": followup}])
+        _, followup_events = _stream_run(client, headers, thread_id=thread_id, assistant_id=access_name, messages=[{"role": "user", "content": followup}])
         assert len(runtime.provider.requests) == 2
         assert any(message.get("role") == "user" and followup in (message.get("content") or "") for message in runtime.provider.requests[1]["messages"])
         assert not _label_events(followup_events)
@@ -421,8 +453,8 @@ def test_data_agent_auto_continues_with_the_label_tool_message(runtime, next_ste
     runtime.provider.next_step = next_step
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
-        _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
-        thread_id, events = _stream_run(client, headers, assistant_id="data-agent")
+        access_name = _grant_data_agent(client, headers, owner)
+        thread_id, events = _stream_run(client, headers, assistant_id=access_name)
 
         assert len(runtime.provider.requests) == 2
         assert _label_results(runtime.provider.requests[1]) == [{"ok": True, "next_step": "auto_continue", "message": "意图标签已展示，请继续执行当前任务的下一步。"}]
@@ -441,8 +473,8 @@ def test_data_agent_native_clarification_interrupts_then_resumes(runtime):
     runtime.provider.next_step = "auto_continue"
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
-        _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
-        thread_id, events = _stream_run(client, headers, assistant_id="data-agent")
+        access_name = _grant_data_agent(client, headers, owner)
+        thread_id, events = _stream_run(client, headers, assistant_id=access_name)
 
         declared = _tool_names(runtime.provider.requests[0])
         assert {_LABEL_TOOL, _CLARIFICATION_TOOL} <= declared
@@ -468,7 +500,7 @@ def test_data_agent_native_clarification_interrupts_then_resumes(runtime):
             "value": "移植周期数",
         }
         resume_messages = [{"role": "user", "content": "移植周期数", "additional_kwargs": {"hide_from_ui": True, "human_input_response": response_payload}}]
-        _, resumed_events = _stream_run(client, headers, assistant_id="data-agent", thread_id=thread_id, messages=resume_messages)
+        _, resumed_events = _stream_run(client, headers, assistant_id=access_name, thread_id=thread_id, messages=resume_messages)
 
         assert len(runtime.provider.requests) == 3
         resumed_prompt = runtime.provider.requests[1]
@@ -483,16 +515,12 @@ def test_data_agent_native_clarification_interrupts_then_resumes(runtime):
         assert any(message.get("type") == "ai" and message.get("content") == _FINAL_ANSWER for message in final_state["values"]["messages"])
 
 
-def test_default_private_and_no_ability_agents_keep_native_runtime(runtime):
+def test_default_and_private_agents_keep_native_runtime(runtime):
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
-        _write_agent(runtime.home, "data-agent", owner=None, ability=True, soul=_OLD_SOUL)
-        _write_agent(runtime.home, "private-agent", owner=owner, ability=True, soul=_PRIVATE_SOUL)
-        cases = [(None, None), ("private-agent", _PRIVATE_SOUL), ("data-agent", _PRIVATE_SOUL)]
+        _write_agent(runtime.home, "private-agent", owner=owner, soul=_PRIVATE_SOUL)
+        cases = [(None, None), ("private-agent", _PRIVATE_SOUL)]
         for name, expected_soul in cases:
-            if name == "data-agent":
-                # A private definition shadows the shared DataAgent capability.
-                _write_agent(runtime.home, name, owner=owner, ability=False, soul=_PRIVATE_SOUL)
             before = len(runtime.provider.requests)
             _, events = _stream_run(client, headers, context={"agent_name": name} if name else {})
             payload = runtime.provider.requests[before]
@@ -500,7 +528,7 @@ def test_default_private_and_no_ability_agents_keep_native_runtime(runtime):
             assert _LABEL_TOOL not in names
             assert _RETIRED_APPROVAL_TOOL not in names
             assert _CLARIFICATION_TOOL in names
-            assert "<!-- data_agent/prompts/" not in _system_prompt(payload)
+            assert "<data_agent_system>" not in _system_prompt(payload)
             assert _HOST_POLICY in _system_prompt(payload)
             if expected_soul:
                 assert expected_soul in _system_prompt(payload)
@@ -509,24 +537,32 @@ def test_default_private_and_no_ability_agents_keep_native_runtime(runtime):
 
 
 @pytest.mark.parametrize(
-    "configurable_name,context,enabled",
+    "configurable_is_alias,context_name,extra_context,enabled",
     [
-        ("private-agent", {"agent_name": "data-agent"}, True),
-        ("data-agent", {"agent_name": "private-agent"}, False),
-        ("data-agent", {"agent_name": "data-agent", "is_bootstrap": True}, False),
-        ("data-agent", {"agent_name": "data-agent", "is_subagent": True}, False),
+        (False, "alias", {}, True),
+        (True, "private-agent", {}, False),
+        (True, "alias", {"is_bootstrap": True}, False),
     ],
 )
-def test_native_factory_respects_context_priority_and_lead_only_scope(runtime, configurable_name, context, enabled):
+def test_factory_dispatches_the_alias_via_context_and_skips_official_flows(runtime, configurable_is_alias, context_name, extra_context, enabled):
     from app.gateway.services import resolve_agent_factory
+    from app.gateway.system_agents.registry import generate_access_name
 
     owner = "isolated-factory-owner"
-    _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
-    _write_agent(runtime.home, "private-agent", owner=owner, ability=False, soul=_PRIVATE_SOUL)
+    alias = generate_access_name("data-agent")
+    configurable_name = alias if configurable_is_alias else "private-agent"
+    effective_name = alias if context_name == "alias" else context_name
+    _write_agent(runtime.home, "private-agent", owner=owner, soul=_PRIVATE_SOUL)
     config = {
         "recursion_limit": 100,
         "configurable": {"thread_id": str(uuid4()), "user_id": owner, "agent_name": configurable_name, "thinking_enabled": False, "subagent_enabled": False},
-        "context": {"user_id": owner, "thinking_enabled": False, "subagent_enabled": False, **context},
+        "context": {
+            "user_id": owner,
+            "thinking_enabled": False,
+            "subagent_enabled": False,
+            "agent_name": effective_name,
+            **extra_context,
+        },
     }
     assembly = resolve_agent_factory("lead_agent")(config=config, app_config=runtime.config)
     asyncio.run(assembly.graph.ainvoke({"messages": [("user", _DEFAULT_USER_TEXT)]}, config=config, context=config["context"]))
@@ -536,7 +572,7 @@ def test_native_factory_respects_context_priority_and_lead_only_scope(runtime, c
     assert _RETIRED_APPROVAL_TOOL not in names
     if enabled:
         assert _CLARIFICATION_TOOL in names
-    assert ("<!-- data_agent/prompts/soul.md -->" in _system_prompt(payload)) is enabled
+    assert ("<data_agent_system>" in _system_prompt(payload)) is enabled
     assert runtime.config.extensions.middlewares == []
 
 
@@ -547,8 +583,8 @@ def test_guardrail_denies_wait_for_user_before_labels_are_published(runtime):
     runtime.provider.next_step = "wait_for_user"
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
-        _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
-        thread_id, events = _stream_run(client, headers, assistant_id="data-agent")
+        access_name = _grant_data_agent(client, headers, owner)
+        thread_id, events = _stream_run(client, headers, assistant_id=access_name)
 
         assert not _label_events(events)
         messages = _state(client, thread_id)["values"]["messages"]
@@ -570,8 +606,8 @@ def test_native_authorization_blocks_data_agent_publication(runtime, denial_laye
     runtime.provider.next_step = next_step
     with TestClient(runtime.app) as client:
         owner, headers = _authenticate(client)
-        _write_agent(runtime.home, "data-agent", owner=owner, ability=True, soul=_OLD_SOUL)
-        thread_id, events = _stream_run(client, headers, assistant_id="data-agent")
+        access_name = _grant_data_agent(client, headers, owner)
+        thread_id, events = _stream_run(client, headers, assistant_id=access_name)
         names = _tool_names(runtime.provider.requests[0])
         assert (_LABEL_TOOL in names) is (denial_layer == "execution")
         assert _CLARIFICATION_TOOL in names
@@ -585,3 +621,121 @@ def test_native_authorization_blocks_data_agent_publication(runtime, denial_laye
         denied = [message for message in messages if message["type"] == "tool" and message.get("tool_call_id") == "call_labels_runtime"]
         assert len(denied) == 1 and denied[0]["status"] == "error", messages
         assert not any(isinstance(message.get("artifact"), dict) and "labels" in message["artifact"] for message in messages)
+
+
+def _new_thread(client: TestClient, headers) -> str:
+    thread_id = str(uuid4())
+    response = client.post("/api/threads", json={"thread_id": thread_id}, headers=headers)
+    assert response.status_code == 200, response.text
+    return thread_id
+
+
+def _assert_denied(response, code: str) -> None:
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == code
+
+
+def test_canonical_name_without_a_grant_and_foreign_aliases_are_rejected(runtime):
+    with TestClient(runtime.app) as client:
+        owner, headers = _authenticate(client)
+        access_name = _grant_data_agent(client, headers, owner)
+
+        # A second user has no grant, so the canonical selector resolves to no
+        # alias. Direct thread creation with the bare configured name is never
+        # allowed: new-chat threads are created as ``lead_agent``.
+        registered = client.post("/api/v1/auth/register", json={"email": "data-agent-other@example.com", "password": "Runtime-test-only-123!"})
+        assert registered.status_code == 201, registered.text
+        other_headers = {"X-CSRF-Token": client.cookies["csrf_token"]}
+        other_thread = _new_thread(client, other_headers)
+        _assert_denied(
+            _run_request(client, headers=other_headers, thread_id=other_thread, assistant_id="data-agent"),
+            "system_agent_forbidden",
+        )
+        assert client.post("/api/threads", json={"thread_id": str(uuid4()), "assistant_id": "data-agent"}, headers=other_headers).status_code == 403
+
+        # A second user cannot use the first user's alias either, and cannot
+        # pre-bind a thread to it.
+        _assert_denied(
+            _run_request(client, headers=other_headers, thread_id=other_thread, assistant_id=access_name),
+            "system_agent_forbidden",
+        )
+        denied_binding = client.post("/api/threads", json={"thread_id": str(uuid4()), "assistant_id": access_name}, headers=other_headers)
+        _assert_denied(denied_binding, "system_agent_forbidden")
+
+
+def test_revocation_denies_runs_but_keeps_history_readable_for_audit(runtime):
+    runtime.provider.next_step = "auto_continue"
+    with TestClient(runtime.app) as client:
+        owner, headers = _authenticate(client)
+        access_name = _grant_data_agent(client, headers, owner)
+        thread_id, _ = _stream_run(client, headers, assistant_id=access_name)
+        assert _state(client, thread_id)["values"]["messages"]
+
+        revoked = client.delete(f"/api/v1/admin/system-agents/data-agent/grants/{owner}", headers=headers)
+        assert revoked.status_code == 200, revoked.text
+
+        # Revocation stops new runs immediately...
+        _assert_denied(
+            _run_request(client, headers, thread_id=thread_id, assistant_id=access_name),
+            "system_agent_forbidden",
+        )
+        # ...but the owner keeps read access to the conversation for audit.
+        assert _state(client, thread_id)["values"]["messages"]
+        record = client.get(f"/api/threads/{thread_id}", headers=headers)
+        assert record.status_code == 200, record.text
+        history = client.post(f"/api/threads/{thread_id}/history", json={"limit": 10}, headers=headers)
+        assert history.status_code == 200, history.text
+
+
+def test_canonical_new_chat_name_resolves_to_the_granted_alias_at_send_time(runtime):
+    """The new-chat URL carries ``data-agent``; the run is bound to the alias."""
+    runtime.provider.next_step = "auto_continue"
+    with TestClient(runtime.app) as client:
+        owner, headers = _authenticate(client)
+        access_name = _grant_data_agent(client, headers, owner)
+
+        thread_id = _new_thread(client, headers)
+        _stream_run(client, headers, thread_id=thread_id, assistant_id="data-agent")
+
+        record = client.get(f"/api/threads/{thread_id}", headers=headers)
+        assert record.status_code == 200, record.text
+        assert record.json()["metadata"]["system_agent_access_name"] == access_name
+        assert _state(client, thread_id)["values"]["messages"]
+
+
+def test_frontend_thread_without_assistant_id_is_bound_to_the_alias(runtime):
+    runtime.provider.next_step = "auto_continue"
+    with TestClient(runtime.app) as client:
+        owner, headers = _authenticate(client)
+        access_name = _grant_data_agent(client, headers, owner)
+        # The web client creates the thread as ``lead_agent`` before the run
+        # chooses an assistant, so the alias cannot come from thread creation.
+        thread_id = _new_thread(client, headers)
+        _stream_run(client, headers, thread_id=thread_id, assistant_id=access_name)
+
+        record = client.get(f"/api/threads/{thread_id}", headers=headers)
+        assert record.status_code == 200, record.text
+        assert record.json()["metadata"]["system_agent_access_name"] == access_name
+        assert _state(client, thread_id)["values"]["messages"]
+
+        revoked = client.delete(f"/api/v1/admin/system-agents/data-agent/grants/{owner}", headers=headers)
+        assert revoked.status_code == 200, revoked.text
+        # The server-written binding still identifies the thread, so the owner
+        # can audit it after revocation even though the thread row says
+        # ``lead_agent``. Runs stay denied (covered by the revocation test).
+        assert _state(client, thread_id)["values"]["messages"]
+
+
+def test_client_supplied_binding_metadata_is_discarded(runtime):
+    with TestClient(runtime.app) as client:
+        _owner, headers = _authenticate(client)
+        thread_id = _new_thread(client, headers)
+        patched = client.patch(
+            f"/api/threads/{thread_id}",
+            json={"metadata": {"system_agent_access_name": "data-agent- forged1"}},
+            headers=headers,
+        )
+        assert patched.status_code == 200, patched.text
+        record = client.get(f"/api/threads/{thread_id}", headers=headers)
+        assert record.status_code == 200, record.text
+        assert "system_agent_access_name" not in record.json()["metadata"]

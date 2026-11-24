@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 
 from app.gateway.authz import require_permission
 from app.gateway.deps import get_current_user
+from app.gateway.system_agents.access import SYSTEM_AGENT_THREAD_BINDING_KEY
 from deerflow.config import get_app_config
 from deerflow.config.agents_config import list_custom_agents
 from deerflow.persistence.engine import get_session_factory
@@ -64,6 +65,7 @@ class ConsoleRunItem(BaseModel):
     thread_id: str
     thread_title: str | None = Field(default=None, description="Display name from threads_meta, if tracked")
     assistant_id: str | None = None
+    system_agent: bool = Field(default=False, description="Thread is bound to a system agent; link to the business-chat route")
     status: str
     model_name: str | None = None
     created_at: datetime | None = None
@@ -415,7 +417,7 @@ async def console_runs(
     user_id = await get_current_user(request)
 
     stmt = (
-        select(RunRow, ThreadMetaRow.display_name)
+        select(RunRow, ThreadMetaRow.display_name, ThreadMetaRow.metadata_json)
         .join(ThreadMetaRow, ThreadMetaRow.thread_id == RunRow.thread_id, isouter=True)
         .where(RunRow.operation_kind == "run")
         .order_by(RunRow.created_at.desc(), RunRow.run_id.desc())
@@ -434,7 +436,7 @@ async def console_runs(
     has_more = len(rows) > limit
     now = datetime.now(UTC)
     items: list[ConsoleRunItem] = []
-    for row, display_name in rows[:limit]:
+    for row, display_name, thread_metadata in rows[:limit]:
         created = _as_utc(row.created_at)
         updated = _as_utc(row.updated_at)
         if row.status in _ACTIVE_STATUSES:
@@ -448,12 +450,17 @@ async def console_runs(
             total_output_tokens=row.total_output_tokens,
             token_usage_by_model=row.token_usage_by_model,
         )
+        # The run row stores the per-user alias, which is indistinguishable from
+        # a custom-agent name on the wire; the thread's binding is the only
+        # durable marker of a business conversation.
+        system_agent = isinstance(thread_metadata, dict) and bool(thread_metadata.get(SYSTEM_AGENT_THREAD_BINDING_KEY))
         items.append(
             ConsoleRunItem(
                 run_id=row.run_id,
                 thread_id=row.thread_id,
                 thread_title=display_name,
                 assistant_id=row.assistant_id,
+                system_agent=system_agent,
                 status=row.status,
                 model_name=row.model_name,
                 created_at=created,
