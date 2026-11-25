@@ -1584,7 +1584,7 @@ export const enUS: Translations = {
   agents: {
     title: "Agents",
     description:
-      "Create and manage custom agents with specialized prompts and capabilities.",
+      "Manage the system agents your administrator granted and the custom agents you create.",
     newAgent: "New Agent",
     importAgent: "Import Agent",
     importTitle: "Import custom agent",
@@ -1603,6 +1603,12 @@ export const enUS: Translations = {
       "This feature is not enabled on this server. Please contact your administrator.",
     chat: "Chat",
     systemAgent: "System agent",
+    systemAgents: "System agents",
+    systemAgentsDescription:
+      "Built-in business agents granted to you by an administrator.",
+    customAgents: "Your custom agents",
+    customAgentsDescription: "Agents you created or imported for yourself.",
+    customAgentsEmpty: "No custom agents yet.",
     delete: "Delete",
     deleteConfirm:
       "Are you sure you want to delete this agent? This action cannot be undone.",

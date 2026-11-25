@@ -1490,7 +1490,7 @@ export const zhCN: Translations = {
   // Agents
   agents: {
     title: "智能体",
-    description: "创建和管理具有专属 Prompt 与能力的自定义智能体。",
+    description: "管理管理员授权的系统智能体，以及你自己创建的自定义智能体。",
     newAgent: "新建智能体",
     importAgent: "导入智能体",
     importTitle: "导入自定义智能体",
@@ -1506,6 +1506,11 @@ export const zhCN: Translations = {
     featureDisabledDescription: "该功能未在此服务器上启用，请联系管理员。",
     chat: "对话",
     systemAgent: "系统智能体",
+    systemAgents: "系统默认智能体",
+    systemAgentsDescription: "管理员授权后可用的内置业务智能体。",
+    customAgents: "用户自建智能体",
+    customAgentsDescription: "由你创建或导入、仅属于你的智能体。",
+    customAgentsEmpty: "还没有自定义智能体。",
     delete: "删除",
     deleteConfirm: "确定要删除该智能体吗？此操作不可撤销。",
     deleteSuccess: "智能体已删除",

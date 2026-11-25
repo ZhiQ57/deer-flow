@@ -15,14 +15,59 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useAgents, useImportAgentPackage } from "@/core/agents";
+import { Separator } from "@/components/ui/separator";
+import { type Agent, useAgents, useImportAgentPackage } from "@/core/agents";
 import { useI18n } from "@/core/i18n/hooks";
 
 import { AgentCard } from "./agent-card";
 
+interface AgentSectionProps {
+  title: string;
+  description: string;
+  agents: Agent[];
+  emptyHint?: string;
+}
+
+/**
+ * One agent group. System agents are administrator-granted and read-only;
+ * custom agents belong to the signed-in user. The groups never share a grid,
+ * so the two kinds stay visually and semantically separate.
+ */
+function AgentSection({
+  title,
+  description,
+  agents,
+  emptyHint,
+}: AgentSectionProps) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div>
+          <h2 className="text-base font-semibold">{title}</h2>
+          <p className="text-muted-foreground text-sm">{description}</p>
+        </div>
+        <span className="text-muted-foreground text-sm tabular-nums">
+          {agents.length}
+        </span>
+      </div>
+      {agents.length > 0 ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {agents.map((agent) => (
+            <AgentCard key={agent.name} agent={agent} />
+          ))}
+        </div>
+      ) : (
+        emptyHint && <p className="text-muted-foreground text-sm">{emptyHint}</p>
+      )}
+    </section>
+  );
+}
+
 export function AgentGallery() {
   const { t } = useI18n();
   const { agents, isLoading } = useAgents();
+  const systemAgents = agents.filter((agent) => agent.system_agent === true);
+  const customAgents = agents.filter((agent) => agent.system_agent !== true);
   const router = useRouter();
   const importAgent = useImportAgentPackage();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -130,10 +175,21 @@ export function AgentGallery() {
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {agents.map((agent) => (
-              <AgentCard key={agent.name} agent={agent} />
-            ))}
+          <div className="flex flex-col gap-6">
+            {systemAgents.length > 0 && (
+              <AgentSection
+                title={t.agents.systemAgents}
+                description={t.agents.systemAgentsDescription}
+                agents={systemAgents}
+              />
+            )}
+            {systemAgents.length > 0 && <Separator className="my-1" />}
+            <AgentSection
+              title={t.agents.customAgents}
+              description={t.agents.customAgentsDescription}
+              agents={customAgents}
+              emptyHint={t.agents.customAgentsEmpty}
+            />
           </div>
         )}
       </div>

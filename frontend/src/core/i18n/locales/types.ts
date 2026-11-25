@@ -1330,6 +1330,11 @@ export interface Translations {
     featureDisabledDescription: string;
     chat: string;
     systemAgent: string;
+    systemAgents: string;
+    systemAgentsDescription: string;
+    customAgents: string;
+    customAgentsDescription: string;
+    customAgentsEmpty: string;
     delete: string;
     deleteConfirm: string;
     deleteSuccess: string;
