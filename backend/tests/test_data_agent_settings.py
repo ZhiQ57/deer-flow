@@ -15,43 +15,43 @@ import yaml
 from pydantic import ValidationError
 
 from app.gateway.system_agents.registry import load_system_agent_definitions
-from data_agent.agents.lead_agent.settings import DataAgentSettings
+from data_agent.config.data_agent_config import DataAgentConfig
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("value", ["all", "ALL", "*", "", "   ", None])
 def test_default_model_unrestricted_values_disable_the_pin(value):
-    settings = DataAgentSettings.model_validate({"default_model": value})
+    settings = DataAgentConfig.model_validate({"default_model": value})
     assert settings.default_model is None
 
 
 def test_default_model_concrete_name_is_kept_as_a_default():
-    settings = DataAgentSettings.model_validate({"default_model": "  qwen3.6-plus  "})
+    settings = DataAgentConfig.model_validate({"default_model": "  qwen3.6-plus  "})
     assert settings.default_model == "qwen3.6-plus"
 
 
 def test_default_model_rejects_non_string_values():
     with pytest.raises(ValidationError):
-        DataAgentSettings.model_validate({"default_model": 42})
+        DataAgentConfig.model_validate({"default_model": 42})
 
 
 def test_mcp_all_group_disables_filtering_even_with_extra_names():
-    settings = DataAgentSettings.model_validate({"mcp_plugins": ["all", "vfssql-mcp"]})
+    settings = DataAgentConfig.model_validate({"mcp_plugins": ["all", "vfssql-mcp"]})
     # ``filter_mcp_plugins`` matches installation ids, so passing the literal
     # "all" through would select no tools at all.
     assert settings.mcp_plugins is None
 
 
 def test_concrete_mcp_plugins_are_kept_and_stripped():
-    settings = DataAgentSettings.model_validate({"mcp_plugins": [" vfssql-mcp ", ""]})
+    settings = DataAgentConfig.model_validate({"mcp_plugins": [" vfssql-mcp ", ""]})
     assert settings.mcp_plugins == ["vfssql-mcp"]
-    assert DataAgentSettings.model_validate({"mcp_plugins": []}).mcp_plugins == []
+    assert DataAgentConfig.model_validate({"mcp_plugins": []}).mcp_plugins == []
 
 
 def test_unknown_settings_key_is_rejected():
     with pytest.raises(ValidationError):
-        DataAgentSettings.model_validate({"unexpected": True})
+        DataAgentConfig.model_validate({"unexpected": True})
 
 
 @pytest.mark.parametrize(
@@ -61,7 +61,7 @@ def test_unknown_settings_key_is_rejected():
 def test_retired_mcp_tool_requirement_is_rejected(key, value):
     """MCP tools are configured in extensions_config.json, not per system agent."""
     with pytest.raises(ValidationError):
-        DataAgentSettings.model_validate({key: value})
+        DataAgentConfig.model_validate({key: value})
 
 
 def test_example_config_data_agent_entry_validates_after_registry_folding():
@@ -71,7 +71,7 @@ def test_example_config_data_agent_entry_validates_after_registry_folding():
     assert [definition.name for definition in definitions] == ["data-agent"]
 
     payload = dict(definitions[0].settings)
-    settings = DataAgentSettings.model_validate(payload)
+    settings = DataAgentConfig.model_validate(payload)
     assert settings.default_model is None
     assert settings.mcp_plugins is None
     assert settings.subagent_enabled is True

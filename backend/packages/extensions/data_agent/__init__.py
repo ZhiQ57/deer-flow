@@ -11,7 +11,7 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {
-    "DataAgentSettings": "data_agent.agents.lead_agent.settings",
+    "DataAgentConfig": "data_agent.config.data_agent_config",
     "build_data_agent": "data_agent.agents.lead_agent.agent",
 }
 

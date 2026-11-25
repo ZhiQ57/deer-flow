@@ -34,7 +34,12 @@ from typing import Any
 from langchain.agents import create_agent
 from langchain_core.runnables import RunnableConfig
 
-from data_agent.agents.lead_agent.harness_compat import (
+from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
+from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
+from data_agent.config.data_agent_config import DataAgentConfig
+from data_agent.tools.query_labels_tool import publish_query_labels_tool
+from deerflow.agents.interaction_policy import resolve_run_interaction_policy
+from deerflow.agents.lead_agent.agent import (
     LeadAgentAssembly,
     _append_named_tools_without_conflicts,
     _append_project_document_tools_if_pinned,
@@ -47,11 +52,6 @@ from data_agent.agents.lead_agent.harness_compat import (
     _subagent_release_policy,
     build_middlewares,
 )
-from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
-from data_agent.agents.lead_agent.settings import DataAgentSettings
-from data_agent.agents.lead_agent.toolset import declared_business_tools
-from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
-from deerflow.agents.interaction_policy import resolve_run_interaction_policy
 from deerflow.agents.lead_agent.prompt import get_enabled_skills_for_config, has_bash_tool
 from deerflow.agents.middlewares.tool_declarations import (
     layer_one_outcome,
@@ -106,7 +106,7 @@ def _freeze_checkpoint_mode(config: RunnableConfig, app_config: AppConfig) -> st
 
 def _resolve_subagent_options(
     cfg: dict[str, Any],
-    settings: DataAgentSettings,
+    settings: DataAgentConfig,
     app_config: AppConfig,
 ) -> tuple[bool, int, int | None, int | None]:
     """Resolve delegation settings with the business switch as the ceiling.
@@ -148,7 +148,7 @@ def _append_memory_tools(tools: list[Any]) -> None:
 def build_data_agent(
     config: RunnableConfig,
     *,
-    settings: Mapping[str, Any] | DataAgentSettings,
+    settings: Mapping[str, Any] | DataAgentConfig,
     app_config: AppConfig | None = None,
 ) -> LeadAgentAssembly:
     """Build the DataAgent graph from one ``service_agents`` entry.
@@ -160,11 +160,11 @@ def build_data_agent(
     Runs synchronously inside the Gateway assembly worker thread. The caller
     (the run worker or the checkpoint state accessor) unwraps ``.graph``.
     """
-    resolved_settings = settings if isinstance(settings, DataAgentSettings) else DataAgentSettings.model_validate(dict(settings))
+    resolved_settings = settings if isinstance(settings, DataAgentConfig) else DataAgentConfig.model_validate(dict(settings))
     return _assemble_data_agent(config, settings=resolved_settings, app_config=app_config)
 
 
-def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings, app_config: AppConfig | None = None) -> LeadAgentAssembly:
+def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentConfig, app_config: AppConfig | None = None) -> LeadAgentAssembly:
     """Assemble the graph after settings validation."""
     resolved_app_config = app_config if isinstance(app_config, AppConfig) else get_app_config()
     cfg = _get_runtime_config(config)
@@ -295,7 +295,7 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
     # Gateway loading and authorization path; DataAgent applies no MCP
     # allowlist or exact-name requirement of its own.
     # A stray MCP tool with our reserved name must not shadow the declared one.
-    business_tools = declared_business_tools()
+    business_tools = [publish_query_labels_tool]
     business_names = {tool.name for tool in business_tools}
     configured_tools = [tool for tool in raw_tools if tool.name not in interaction_policy.disabled_tool_names and tool.name not in business_names]
 

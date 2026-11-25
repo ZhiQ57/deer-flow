@@ -12,11 +12,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-ReasoningEffort = Literal["low", "medium", "high"]
+ReasoningEffort = Literal["low", "medium", "high", "max"]
 
 
-class DataAgentSettings(BaseModel):
-    """Validated ``service_agents[].settings`` block."""
+class DataAgentConfig(BaseModel):
+    """配置 Data-Agent 的运行时参数"""
 
     model_config = ConfigDict(extra="forbid")
 

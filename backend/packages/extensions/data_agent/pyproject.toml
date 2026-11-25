@@ -25,6 +25,7 @@ packages = [
     "data_agent.agents.lead_agent",
     "data_agent.agents.lead_agent.prompts",
     "data_agent.agents.middlewares",
+    "data_agent.config",
     "data_agent.models",
     "data_agent.tools",
 ]

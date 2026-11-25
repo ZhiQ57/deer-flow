@@ -25,7 +25,7 @@
 | `agents/service_agent/*`（能力配置、注册表、状态） | 已删除；改由 Gateway `system_agents` 承接授权与注册 |
 | `agents/service_agent/data_agent/query_intent_approval_middleware.py` | 已删除；澄清改用官方 `ClarificationMiddleware` 与 `ask_clarification` |
 | `agents/lead_agent` 的业务装配差异 | `agents/lead_agent/agent.py`（`build_data_agent` 统一入口） |
-| 业务设置、工具策略、私有符号兼容 | `agents/lead_agent/{settings,toolset,harness_compat}.py` |
+| 业务设置 | `config/data_agent_config.py`（`DataAgentConfig`） |
 | 业务提示词组装（整体接管系统提示词 + 原生特性槽位） | `agents/lead_agent/prompt.py` + `agents/lead_agent/prompts/` |
 | `agents/middlewares/query_labels_middleware.py` | `agents/middlewares/query_labels_middleware.py` |
 | `models/qwen_provider.py` | `models/qwen_provider.py` |
@@ -61,8 +61,8 @@
    差异是系统提示词由本包整体组装（不再调用官方 `apply_prompt_template`）、
    `QueryLabelsMiddleware`、技能走官方 public 加载、无 `update_agent`、以及
    `service_agents` 提供的模型与工具设置。
-6. harness 私有符号（下划线名）只在 `agents/lead_agent/harness_compat.py`
-   导入。上游重命名时只修这一个文件，并由运行时测试暴露遗漏。
+6. harness 私有符号（下划线名）由 `agents/lead_agent/agent.py` 与
+   `agents/lead_agent/prompt.py` 直接导入；上游重命名会在导入时暴露。
 
 ## 已删除的旧实现
 

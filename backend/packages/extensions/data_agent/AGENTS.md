@@ -16,9 +16,7 @@ Gateway 才从数据库解析调用者的别名并绑定线程。
 | 路径 | 职责 |
 | --- | --- |
 | `agents/lead_agent/agent.py` | 统一装配入口 `build_data_agent(config, *, settings, app_config=None)` |
-| `agents/lead_agent/settings.py` | `service_agents[].settings` 的校验模型 |
-| `agents/lead_agent/toolset.py` | 声明中间件绑定的 `publish_intent_labels`；不维护 MCP 工具白名单或名称合同 |
-| `agents/lead_agent/harness_compat.py` | 唯一引用 harness 私有符号的文件 |
+| `config/data_agent_config.py` | `service_agents[].settings` 的校验模型 `DataAgentConfig` |
 | `agents/lead_agent/prompt.py` | 从头组装系统提示词：中文根模板 + harness 原生特性插槽 |
 | `agents/lead_agent/prompts/` | 根模板 `default_system.md` 与三个业务层，按序读取 |
 | `agents/middlewares/query_labels_middleware.py` | 声明并绑定 `publish_intent_labels` |
@@ -67,19 +65,18 @@ run 但保留历史读取。`tests/test_system_agents.py` 覆盖 Gateway 侧的�
 
 ## 陷阱
 
-- 上游重命名 harness 私有符号时只改 `agents/lead_agent/harness_compat.py` 的
-  导入；散落到 `agent.py` 会让一次同步失败变成多处失败。原生 section builder
-  同此。
+- harness 私有符号直接在 `agent.py` 与 `prompt.py` 导入；上游重命名会在导入时
+  失败，这是取消兼容层后的预期行为。
 - 不要在 `agent.py` 重调 `apply_prompt_template` 或拼接业务层；也不要把
   `<current_date>`、`<todo_list_system>`、`skill_manage` 引导写回模板，它们由
   中间件和原生技能段落按运行期提供。
 - `publish_intent_labels` 由 `QueryLabelsMiddleware` 声明，不能再加入
   `create_agent` 的显式工具列表，否则重复注册且 Layer-1 授权结果不一致。
-  它必须出现在 `toolset.declared_business_tools()` 的授权候选里。
+  它必须出现在 `agent.py` 的 `business_tools` 授权候选里。
 - 不要重新引入 `service_skill` / `skill_config` / `load_task_guide`。DataAgent
   的 skill 可见性只由顶层 `skills` 配置和官方授权过滤决定；`describe_skill`
   由 `build_skill_search_setup` 生成，并加入 Layer-1 授权候选。
-- 修改 `DataAgentSettings` 字段必须同步 `config.example.yaml`；该模型
+- 修改 `DataAgentConfig` 字段必须同步 `config.example.yaml`；该模型
   `extra="forbid"`，多一个字段会让装配在运行期失败。`default_model` 写
   `all`/空值表示不限定；`mcp_plugins` 含 `"all"` 时设置模型会归一为不限，
   否则 Gateway 会把它当成插件 ID 过滤掉全部工具。

@@ -33,19 +33,19 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
-from data_agent.agents.lead_agent.harness_compat import (
-    _build_acp_section,
-    _build_custom_mounts_section,
-    _build_memory_tool_section,
-    _build_subagent_section,
-)
 from data_agent.agents.lead_agent.prompts import (
     PROMPT_RESOURCE_PACKAGE,
     clear_prompt_texts,
     ensure_prompt_texts,
 )
 from deerflow.agents.interaction_policy import RunInteractionPolicy
-from deerflow.agents.lead_agent.prompt import get_skills_prompt_section
+from deerflow.agents.lead_agent.prompt import (
+    _build_acp_section,
+    _build_custom_mounts_section,
+    _build_memory_tool_section,
+    _build_subagent_section,
+    get_skills_prompt_section,
+)
 from deerflow.config.subagents_config import (
     clamp_subagent_concurrency,
     effective_subagent_concurrency,
