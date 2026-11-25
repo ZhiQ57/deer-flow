@@ -14,6 +14,7 @@ import {
 const SETTINGS_SECTIONS: Record<SettingsSection, true> = {
   models: true,
   users: true,
+  agents: true,
   account: true,
   appearance: true,
   channels: true,

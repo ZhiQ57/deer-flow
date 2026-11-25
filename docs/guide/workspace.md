@@ -20,6 +20,20 @@ The page reuses the existing `/api/console` APIs; their optional cost and curren
 fields and server-side pricing configuration remain supported.
 See [dashboard behavior and design](../../frontend/docs/token-usage-dashboard.md).
 
+## System agent access
+
+Administrators open **Settings → Agents** to grant the system agents configured
+under `service_agents` to individual users. Each card shows the agent's name,
+description, optional model, and every grant with its per-user access name and
+state (active, revoked, or expired). An administrator can grant a user, grant a
+revoked user again (which reuses the same access name), or revoke access. The
+grant selector hides disabled accounts, and a disabled agent keeps its existing
+grants but rejects new ones.
+
+The section is hidden from non-administrators, and the Gateway enforces the same
+admin check on every `/api/v1/admin/system-agents` route. A granted user sees the
+agent in the Agents gallery after the next listing refresh.
+
 ## Workspace
 
 The workspace keeps a collapsed icon sidebar visible on narrow screens. Its

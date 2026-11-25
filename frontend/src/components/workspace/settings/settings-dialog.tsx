@@ -7,6 +7,7 @@ import {
   InfoIcon,
   BrainIcon,
   PaletteIcon,
+  ShieldCheckIcon,
   UserCogIcon,
   UsersRoundIcon,
   UserIcon,
@@ -85,6 +86,13 @@ const UserSettingsPage = dynamic(
     import("./user-settings-page").then((module) => module.UserSettingsPage),
   { loading: SettingsPageLoading },
 );
+const SystemAgentsSettingsPage = dynamic(
+  () =>
+    import("./system-agents-settings-page").then(
+      (module) => module.SystemAgentsSettingsPage,
+    ),
+  { loading: SettingsPageLoading },
+);
 const AboutSettingsPage = dynamic(
   () =>
     import("./about-settings-page").then((module) => module.AboutSettingsPage),
@@ -94,6 +102,7 @@ const AboutSettingsPage = dynamic(
 export type SettingsSection =
   | "models"
   | "users"
+  | "agents"
   | "account"
   | "appearance"
   | "channels"
@@ -161,21 +170,32 @@ export function SettingsDialog(props: SettingsDialogProps) {
       },
       { id: "about", label: t.settings.sections.about, icon: InfoIcon },
     ];
-    // User management is meaningless (and confusing) for non-admins, so the
-    // entry point itself is hidden; the page still guards independently in
-    // case a stale dialog store ever activates the section.
+    // User management and agent access are meaningless (and confusing) for
+    // non-admins, so the entry points themselves are hidden; each page still
+    // guards independently in case a stale dialog store ever activates the
+    // section.
     if (isAdmin) {
-      items.splice(1, 0, {
-        id: "users",
-        label: t.settings.sections.users,
-        icon: UserCogIcon,
-      });
+      items.splice(
+        1,
+        0,
+        {
+          id: "users",
+          label: t.settings.sections.users,
+          icon: UserCogIcon,
+        },
+        {
+          id: "agents",
+          label: t.settings.sections.agents,
+          icon: ShieldCheckIcon,
+        },
+      );
     }
     return items;
   }, [
     isAdmin,
     t.settings.sections.models,
     t.settings.sections.users,
+    t.settings.sections.agents,
     t.settings.sections.account,
     t.settings.sections.appearance,
     t.settings.sections.channels,
@@ -236,6 +256,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <div className="space-y-8 p-6">
               {activeId === "models" && <ModelSettingsPage />}
               {activeId === "users" && <UserSettingsPage />}
+              {activeId === "agents" && <SystemAgentsSettingsPage />}
               {activeId === "account" && <AccountSettingsPage />}
               {activeId === "appearance" && <AppearanceSettingsPage />}
               {activeId === "memory" && <MemorySettingsPage />}

@@ -6,6 +6,11 @@ import {
   SettingsDialog,
   type SettingsSection,
 } from "@/components/workspace/settings/settings-dialog";
+import type * as AdminSystemAgents from "@/core/agents/admin-system-agents";
+import {
+  loadSystemAgentGrants,
+  loadSystemAgents,
+} from "@/core/agents/admin-system-agents";
 import type * as AdminUsers from "@/core/auth/admin-users";
 import { loadAdminUsers, type AdminUser } from "@/core/auth/admin-users";
 import { useAuth } from "@/core/auth/AuthProvider";
@@ -17,6 +22,15 @@ rs.mock("@/core/i18n/hooks", () => ({ useI18n: () => ({ t: enUS }) }));
 rs.mock("@/core/auth/admin-users", () => ({
   ...(rs.requireActual<typeof AdminUsers>("@/core/auth/admin-users") as object),
   loadAdminUsers: rs.fn(),
+}));
+rs.mock("@/core/agents/admin-system-agents", () => ({
+  ...(rs.requireActual<typeof AdminSystemAgents>(
+    "@/core/agents/admin-system-agents",
+  ) as object),
+  loadSystemAgents: rs.fn(),
+  loadSystemAgentGrants: rs.fn(),
+  grantSystemAgentAccess: rs.fn(),
+  revokeSystemAgentAccess: rs.fn(),
 }));
 rs.mock("@/core/static-mode", () => ({ isStaticWebsiteOnly: rs.fn() }));
 
@@ -38,6 +52,17 @@ beforeEach(() => {
   rs.mocked(useAuth).mockReturnValue(auth("admin"));
   rs.mocked(isStaticWebsiteOnly).mockReturnValue(false);
   rs.mocked(loadAdminUsers).mockResolvedValue([admin]);
+  rs.mocked(loadSystemAgents).mockResolvedValue([
+    {
+      name: "data-agent",
+      display_name: "Data agent",
+      description: "Answers data questions.",
+      provider: "data_agent.agents.lead_agent.agent:build_data_agent",
+      enabled: true,
+      model: null,
+    },
+  ]);
+  rs.mocked(loadSystemAgentGrants).mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -69,6 +94,22 @@ test("an admin `?settings=users` deep link lands on user management", async () =
   mountDialog("users");
   expect(screen.getByRole("button", { name: "Users" })).toBeTruthy();
   await screen.findByText("admin@example.com");
+  expect(screen.queryByText(enUS.settings.models.adminOnly)).toBeNull();
+});
+
+test("a non-admin `?settings=agents` deep link falls back to the first section", async () => {
+  rs.mocked(useAuth).mockReturnValue(auth("user"));
+  mountDialog("agents");
+  expect(screen.queryByRole("button", { name: "Agents" })).toBeNull();
+  await screen.findByText(enUS.settings.models.adminOnly);
+  expect(screen.queryByText(enUS.settings.systemAgents.adminOnly)).toBeNull();
+  expect(loadSystemAgents).not.toHaveBeenCalled();
+});
+
+test("an admin `?settings=agents` deep link lands on agent access", async () => {
+  mountDialog("agents");
+  expect(screen.getByRole("button", { name: "Agents" })).toBeTruthy();
+  await screen.findByText("Data agent");
   expect(screen.queryByText(enUS.settings.models.adminOnly)).toBeNull();
 });
 
