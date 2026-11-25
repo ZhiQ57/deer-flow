@@ -1,9 +1,14 @@
-"""DataAgent reads ordered prompt layers as installed package resources."""
+"""DataAgent owns the whole system prompt and fills DeerFlow's native slots."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
 
 import pytest
 
 from data_agent.agents.lead_agent import prompt as prompt_module
 from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
+from deerflow.agents.interaction_policy import RunInteractionMode, RunInteractionPolicy
 
 _RETIRED_APPROVAL_NAMES = ("ask_intent_approval", "approval_required", "approval_reason", "flow_id", "next_tool", "QueryIntentApprovalMiddleware", "query_intent_approval")
 
@@ -24,19 +29,38 @@ def clear_prompt_cache():
     build_data_agent_prompt.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def isolate_native_sections(monkeypatch):
+    """Keep business-template tests independent of the host config and catalog."""
+    monkeypatch.setattr(prompt_module, "get_skills_prompt_section", lambda *args, **kwargs: "")
+    monkeypatch.setattr(prompt_module, "get_deferred_tools_prompt_section", lambda **kwargs: "")
+    monkeypatch.setattr(prompt_module, "_build_subagent_section", lambda *args, **kwargs: "")
+    monkeypatch.setattr(prompt_module, "_build_memory_tool_section", lambda **kwargs: "")
+    monkeypatch.setattr(prompt_module, "_build_acp_section", lambda **kwargs: "")
+    monkeypatch.setattr(prompt_module, "_build_custom_mounts_section", lambda **kwargs: "")
+    monkeypatch.setattr(prompt_module, "_resolve_overlay_app_config", lambda app_config: None)
+
+
 def test_prompt_layers_are_the_four_ordered_business_layers():
-    """Order defines precedence: identity template, labels, clarification, workflow."""
+    """Order defines precedence: root template, labels, clarification, workflow."""
     assert prompt_module.PROMPT_LAYERS == ("default_system.md", "intent_transfer.md", "clarification_system.md", "task_workflow.md")
 
 
-def test_prompt_is_built_from_all_layers_independent_of_working_directory(tmp_path, monkeypatch):
+def test_prompt_is_built_from_the_business_template_independent_of_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     prompt = build_data_agent_prompt()
-    assert prompt.startswith("<data_agent_system>")
-    assert prompt.rstrip().endswith("</data_agent_system>")
+
+    # The business template is the root: no native prompt is appended around it.
+    assert prompt.lstrip().startswith("<role>")
+    assert "<data_agent_system>" not in prompt
+    assert "接在原生 DeerFlow 系统提示词之后" not in prompt
+
+    # Runtime-owned context must not be frozen into the static prompt.
+    assert "<current_date>" not in prompt
+    assert "<todo_list_system>" not in prompt
+    assert "`skill_manage`" not in prompt
+
     tags = ["<intent_transfer>", "<clarification_system>", "<task_workflow>"]
-    # ``<intent_transfer>`` is also named in the confidentiality notice, so the
-    # injected layer is the last occurrence.
     assert all(prompt.count(tag) >= 1 for tag in tags)
     assert [prompt.rindex(tag) for tag in tags] == sorted(prompt.rindex(tag) for tag in tags)
     assert "publish_intent_labels" in prompt
@@ -56,8 +80,8 @@ def test_prompt_is_built_from_all_layers_independent_of_working_directory(tmp_pa
 def test_clarification_layer_defines_the_native_ask_clarification_contract():
     """Ambiguity handling reuses the host tool instead of the retired approval flow."""
     prompt = build_data_agent_prompt()
-    start = prompt.index("<clarification_system>")
-    end = prompt.index("<task_workflow>")
+    start = prompt.rindex("<clarification_system>")
+    end = prompt.index("<task_workflow>", start)
     section = prompt[start:end]
 
     assert "## 何时澄清" in section
@@ -70,7 +94,7 @@ def test_clarification_layer_defines_the_native_ask_clarification_contract():
     assert "approval_required" not in _active_prompt_text(section)
 
 
-def test_intent_route_layer_uses_next_step_instead_of_the_retired_approval_fields():
+def test_intent_layer_uses_next_step_instead_of_the_retired_approval_fields():
     """The label layer no longer describes approval_required/flow_id/next_tool."""
     prompt = build_data_agent_prompt()
     start = prompt.rindex("<intent_transfer>")
@@ -83,10 +107,88 @@ def test_intent_route_layer_uses_next_step_instead_of_the_retired_approval_field
     assert "无需确认或审批" in section
     assert "展示标签后结束本回合" in section
     assert "由模型自动执行下一步" in section
+    assert "按澄清规则处理" in section
+    assert "clarification.md" not in section
     for retired in ("ask_intent_approval", "approval_required", "approval_reason", "flow_id", "next_tool"):
         assert retired not in _active_prompt_text(section)
     for confirmation_gate in ("等待用户确认", "让用户再次确认", "只有用户明确要求执行真实查询"):
         assert confirmation_gate not in section
+
+
+def test_interactive_run_uses_the_business_clarification_layer():
+    prompt = build_data_agent_prompt(interaction_policy=RunInteractionPolicy.interactive())
+
+    assert "## 何时澄清" in prompt
+    assert "- **澄清**：" in prompt
+    assert "There is no human available to answer a synchronous question" not in prompt
+
+
+def test_autonomous_run_swaps_in_native_guidance_but_keeps_the_label_contract():
+    prompt = build_data_agent_prompt(interaction_policy=RunInteractionPolicy(RunInteractionMode.SCHEDULED))
+
+    assert "## 何时澄清" not in prompt
+    assert "There is no human available to answer a synchronous question" in prompt
+    assert "Do not wait for a human response" in prompt
+    assert "`wait_for_user`" in prompt and "`auto_continue`" in prompt
+
+
+def test_native_feature_sections_fill_their_slots(monkeypatch):
+    monkeypatch.setattr(prompt_module, "get_skills_prompt_section", lambda *args, **kwargs: "<skill_system>SKILLS</skill_system>")
+    monkeypatch.setattr(prompt_module, "get_deferred_tools_prompt_section", lambda **kwargs: "<available-deferred-tools>sqlrag_retrieve</available-deferred-tools>")
+    monkeypatch.setattr(prompt_module, "_build_subagent_section", lambda *args, **kwargs: "<subagent_system>SUBAGENTS</subagent_system>")
+    monkeypatch.setattr(prompt_module, "_build_memory_tool_section", lambda **kwargs: "<memory_tool_system>MEMORY</memory_tool_system>")
+    monkeypatch.setattr(prompt_module, "_build_acp_section", lambda **kwargs: "ACP AGENTS")
+    monkeypatch.setattr(prompt_module, "_build_custom_mounts_section", lambda **kwargs: "CUSTOM MOUNTS")
+
+    prompt = build_data_agent_prompt(
+        subagent_enabled=True,
+        max_concurrent_subagents=2,
+        max_total_subagents=7,
+        available_skills={"demo"},
+        deferred_names=frozenset({"sqlrag_retrieve"}),
+        mcp_routing_hints_section="<mcp_routing_hints>HINTS</mcp_routing_hints>",
+        skill_names=frozenset({"demo"}),
+        bash_available=False,
+    )
+
+    for section in ("SKILLS", "MEMORY", "sqlrag_retrieve", "HINTS", "SUBAGENTS", "ACP AGENTS", "CUSTOM MOUNTS"):
+        assert section in prompt
+    # Disabled bash switches the workspace guidance instead of coaching scripts.
+    assert "当前未绑定 `bash` 工具" in prompt
+    assert "`hello.txt`、`../uploads/data.csv`" not in prompt
+    # Deferred skill discovery points at describe_skill.
+    assert "describe_skill(name)" in prompt
+    # Subagent limits in the thinking and critical reminders match the section.
+    assert "每次响应最多 2 次 `task` 调用" in prompt
+    assert "本次运行最多 7 次" in prompt
+
+    for slot in prompt_module._REQUIRED_TEMPLATE_SLOTS:
+        assert f"{{{{{slot}}}}}" not in prompt
+
+
+def test_subagent_guidance_is_omitted_when_delegation_is_disabled():
+    prompt = build_data_agent_prompt(subagent_enabled=False)
+
+    assert "## Subagent Routing" not in prompt
+    assert "按收益委派" not in prompt
+
+
+def test_render_leaves_unknown_placeholders_and_plain_braces_intact():
+    rendered = prompt_module._render_template(
+        "{{slot}} {{HOSTTOKEN}} {{title, url, snippet}} {{}}",
+        {"slot": "value"},
+    )
+
+    assert rendered == "value {{HOSTTOKEN}} {{title, url, snippet}} {{}}"
+
+
+def test_host_prompt_overlay_is_applied_last(monkeypatch):
+    overlay = SimpleNamespace(apply=lambda text: f"HOST_OPERATOR_POLICY\n{text}")
+    monkeypatch.setattr(prompt_module, "_resolve_overlay_app_config", lambda app_config: SimpleNamespace(lead_prompt_overlay=overlay))
+
+    prompt = build_data_agent_prompt()
+
+    assert prompt.startswith("HOST_OPERATOR_POLICY\n")
 
 
 def test_missing_layer_fails_instead_of_falling_back(tmp_path, monkeypatch):
@@ -101,4 +203,22 @@ def test_empty_layer_fails_instead_of_loading_partial_policy(tmp_path, monkeypat
     for filename in prompt_module.PROMPT_LAYERS:
         (tmp_path / filename).write_text("﻿ \n", encoding="utf-8")
     with pytest.raises(ValueError, match="default_system.md"):
+        build_data_agent_prompt()
+
+
+def test_missing_required_slot_fails_instead_of_rendering_an_empty_policy(tmp_path, monkeypatch):
+    monkeypatch.setattr(prompt_module, "files", lambda _: tmp_path)
+    for filename in prompt_module.PROMPT_LAYERS:
+        (tmp_path / filename).write_text("{{intent_transfer}}{{clarification_system}}{{task_workflow}}", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing slots"):
+        build_data_agent_prompt()
+
+
+def test_unknown_template_slot_fails_instead_of_rendering_silently(tmp_path, monkeypatch):
+    monkeypatch.setattr(prompt_module, "files", lambda _: tmp_path)
+    declared = "".join(f"{{{{{slot}}}}}" for slot in prompt_module._REQUIRED_TEMPLATE_SLOTS)
+    (tmp_path / "default_system.md").write_text(f"{declared}{{{{typo_slot}}}}", encoding="utf-8")
+    for filename in prompt_module.PROMPT_LAYERS[1:]:
+        (tmp_path / filename).write_text("业务层", encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown slots"):
         build_data_agent_prompt()

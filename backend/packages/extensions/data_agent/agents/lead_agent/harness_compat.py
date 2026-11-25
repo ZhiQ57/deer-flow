@@ -25,11 +25,25 @@ from deerflow.agents.lead_agent.agent import (
     build_middlewares,
 )
 
+# Native prompt sections are rendered in ``prompt.py``. The builders are private
+# in the harness, so every one of them is imported here as well: an upstream
+# rename breaks this file instead of the business prompt template.
+from deerflow.agents.lead_agent.prompt import (
+    _build_acp_section,
+    _build_custom_mounts_section,
+    _build_memory_tool_section,
+    _build_subagent_section,
+)
+
 __all__ = [
     "LeadAgentAssembly",
     "_append_named_tools_without_conflicts",
     "_append_project_document_tools_if_pinned",
     "_authorize_model_name",
+    "_build_acp_section",
+    "_build_custom_mounts_section",
+    "_build_memory_tool_section",
+    "_build_subagent_section",
     "_complete_assembly",
     "_get_runtime_config",
     "_insert_hitl_approval_middleware",

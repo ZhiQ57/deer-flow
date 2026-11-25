@@ -11,7 +11,9 @@ The differences are the business surface:
 * skills use DeerFlow's native public-skill loading and authorization;
 * ``QueryLabelsMiddleware`` is part of the chain and declares
   ``publish_intent_labels`` as a middleware tool;
-* the DataAgent prompt layers are appended after the native prompt.
+* the system prompt is assembled from the DataAgent root template, which fills
+  DeerFlow's native feature slots at assembly time instead of appending a
+  second prompt after ``apply_prompt_template``.
 
 ``build_data_agent`` is the only entry point the Gateway resolves. It follows
 DeerFlow's ``build_*_agent`` naming so an operator can point a
@@ -26,7 +28,6 @@ arrive as MCP tools configured by the operator.
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -48,10 +49,10 @@ from data_agent.agents.lead_agent.harness_compat import (
 )
 from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
 from data_agent.agents.lead_agent.settings import DataAgentSettings
-from data_agent.agents.lead_agent.toolset import apply_tool_policy, declared_business_tools
+from data_agent.agents.lead_agent.toolset import declared_business_tools
 from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
 from deerflow.agents.interaction_policy import resolve_run_interaction_policy
-from deerflow.agents.lead_agent.prompt import apply_prompt_template, get_enabled_skills_for_config, has_bash_tool
+from deerflow.agents.lead_agent.prompt import get_enabled_skills_for_config, has_bash_tool
 from deerflow.agents.middlewares.tool_declarations import (
     layer_one_outcome,
     narrow_declared_tools,
@@ -81,9 +82,6 @@ from deerflow.tools.conversation import CONVERSATION_READER_CONTEXT_KEY
 from deerflow.tracing import build_tracing_callbacks
 
 logger = logging.getLogger(__name__)
-
-# Match only the native standalone SOUL block; '<soul>' also occurs in prose.
-_SOUL_BLOCK = re.compile(r"^<soul>\r?\n.*?^</soul>[ \t]*(?:\r?\n|$)", re.MULTILINE | re.DOTALL)
 
 
 def _freeze_checkpoint_mode(config: RunnableConfig, app_config: AppConfig) -> str:
@@ -293,8 +291,9 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         app_config=resolved_app_config,
         chat_model=chat_model,
     )
-    # The business tool policy validates the exact sqlrag_retrieve contract.
-    raw_tools = apply_tool_policy(raw_tools, settings)
+    # MCP tools come from ``extensions_config.json`` through the normal
+    # Gateway loading and authorization path; DataAgent applies no MCP
+    # allowlist or exact-name requirement of its own.
     # A stray MCP tool with our reserved name must not shadow the declared one.
     business_tools = declared_business_tools()
     business_names = {tool.name for tool in business_tools}
@@ -367,11 +366,15 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         model_name=model_name,
     )
 
-    system_prompt = apply_prompt_template(
+    # DataAgent owns the whole system prompt: the business root template takes
+    # the place of ``apply_prompt_template`` and fills DeerFlow's native feature
+    # sections (skills, deferred tools, subagents, memory tools, ACP/mounts)
+    # through the same builders the official prompt uses. Per-request context
+    # (date, memory, project, todos) stays with the middleware chain.
+    system_prompt = build_data_agent_prompt(
         subagent_enabled=subagent_enabled,
         max_concurrent_subagents=max_concurrent_subagents,
         max_total_subagents=max_total_subagents,
-        agent_name=None,
         available_skills=available_skills,
         app_config=resolved_app_config,
         deferred_names=setup.deferred_names,
@@ -384,9 +387,6 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         memory_enabled=memory_enabled,
         bash_available=has_bash_tool(authorized_tools),
     )
-    # The default agent may have a global SOUL.md; DataAgent owns its persona.
-    native_prompt = _SOUL_BLOCK.sub("", system_prompt, count=1).rstrip()
-    system_prompt = f"{native_prompt}\n\n{build_data_agent_prompt()}"
 
     bound_middlewares = normalize_middleware_state_schemas(middlewares, mode)
     verify_declared_tool_view(bound_middlewares, authorized_names=declared_authorized)

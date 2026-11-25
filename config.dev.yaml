@@ -533,3 +533,40 @@ blob_storage:
   backend_config: {}
 deployment:
   multi_instance: false
+
+
+# ============================================================================
+# Service Agents (local service agent)
+# ============================================================================
+service_agents:
+  - name: data-agent                      # 系统默认标识名,自动存储数据库, data-agent-随机8位
+    display_name: "数据问答智能体"         # 用户看到的名称
+    description: "xxxxx"                  # 用户看到的介绍
+    enabled: true                         # 是否默认开启
+    provider: data_agent.agents.lead_agent.agent:build_data_agent      # 动态加载适配
+    # Skills 全部走 DeerFlow 官方 public 路径：放在 skills/public/<name>/，
+    # 由顶层 skills 配置加载并投影到 /mnt/skills/public/<name>/。
+    # DataAgent 不再有独立的 service_skill / skill_config 白名单。
+    # 设置运行时参数
+    settings:
+      # 沿用 deerflow 默认运行时配置
+      subagent_enabled: true              
+      memory_enabled: true
+      # 设置 DataAgent 默认使用模型(测试最优默认模型)
+      # 用户可更改模型, 不限制
+      default_model: all                  # all = all configured models
+      # 设置 DataAgent 授权使用的MCP工具(区别extensions_config.json配置全局)
+      mcp_plugins: []                     # 默认=[], 不使用任何MCP Server.
+      # 工具注册、中间件注册、子代理注册都以代码硬加载, 无需额外增加解析加载难度
+    
+  - name: clinical_desision_agent
+    display_name: "临床辅助智能体"         # 用户看到的名称
+    description: "xxxxx"                  # 用户看到的介绍
+    enabled: false                         # 是否默认开启
+    provider: clinical_desision_agent.agents.lead_agent.agent:build_clinical_desision_agent      # 动态加载适配
+    settings:
+      subagent_enabled: true              
+      memory_enabled: true
+      default_model: all
+      mcp_plugins: []
+      # 工具注册、中间件注册、子代理注册都以代码硬加载, 无需额外增加解析加载难度

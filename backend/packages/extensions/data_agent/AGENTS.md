@@ -17,29 +17,36 @@ Gateway 才从数据库解析调用者的别名并绑定线程。
 | --- | --- |
 | `agents/lead_agent/agent.py` | 统一装配入口 `build_data_agent(config, *, settings, app_config=None)` |
 | `agents/lead_agent/settings.py` | `service_agents[].settings` 的校验模型 |
-| `agents/lead_agent/toolset.py` | MCP 工具策略：`sqlrag_retrieve` 必须无前缀且唯一 |
-| `agents/lead_agent/harness_compat.py` | 唯一引用 harness 私有符号（下划线名）的文件 |
-| `agents/lead_agent/prompt.py` | 在官方提示词之后追加业务提示词层 |
-| `agents/lead_agent/prompts/` | `default_system.md`、`intent_transfer.md`、`clarification_system.md`、`task_workflow.md`，按序读取 |
+| `agents/lead_agent/toolset.py` | 声明中间件绑定的 `publish_intent_labels`；不维护 MCP 工具白名单或名称合同 |
+| `agents/lead_agent/harness_compat.py` | 唯一引用 harness 私有符号的文件 |
+| `agents/lead_agent/prompt.py` | 从头组装系统提示词：中文根模板 + harness 原生特性插槽 |
+| `agents/lead_agent/prompts/` | 根模板 `default_system.md` 与三个业务层，按序读取 |
 | `agents/middlewares/query_labels_middleware.py` | 声明并绑定 `publish_intent_labels` |
 | `tools/query_labels_tool.py` | 标签工具与七类标签 schema |
 | `models/qwen_provider.py` | `QwenChatModel` 提示词缓存适配 |
 
 ## 固定合同
 
+- 系统提示词由 `build_data_agent_prompt()` 整体组装，`<role>` 是根结构，不调用
+  官方 `apply_prompt_template`。原生特性槽位在装配时由 harness section builder
+  填充；新增槽位要同时登记在 `prompt.py` 的 `_REQUIRED_TEMPLATE_SLOTS` 与模板中。
+  宿主 `lead_prompt_overlay` 末尾执行。
+- 运行期事实不写进模板：`<current_date>`、`<memory>`/`<project>`/
+  `<client_context>`、`<todo_list_system>`（仅 `is_plan_mode`）由中间件注入。
+  交互运行注入业务澄清层，非交互运行改用 `RunInteractionPolicy` 的自主提示。
 - 工具名 `publish_intent_labels`；自定义事件 `data-agent_labels`。
 - `next_step` 只输出 `wait_for_user` / `auto_continue`；旧值 `stop`、`auto`、
   `auto try again`、`auto_try_again` 只作为历史输入别名读取。
 - 消息 ID 为 `query-labels:{tool_call_id}`；artifact 键为
   `{intent, summary, labels, evidence, next_step}`。
-- 数据只经 MCP 访问：检索与 SQL 执行都由 MCP server 提供；本包没有数据库连接或直连执行模块。
+- 数据只经 MCP 访问：检索与 SQL 执行都由 MCP server 提供，工具由
+  `extensions_config.json` 统一下发；本包不维护工具名合同，也没有数据库连接或
+  直连执行模块。旧的 `sqlrag_tool_name` / `require_sqlrag_retrieve` 设置已删除。
 - Skills 全部走官方 public 路径：`<skills.path>/public/<name>/SKILL.md`，由
   `get_enabled_skills_for_config` 加载、官方授权过滤后投影到
   `/mnt/skills/public/<name>/`。`skills.deferred_discovery: true` 时提示词只有
   `<skill_index>`，模型用 `describe_skill` 取详情；否则渲染完整元数据。本包不维护
   `service_skill` / `skill_config` 白名单。
-- 带脚本、`references/` 或 `resources/` 的 Skill 必须放 `skills/public/`，脚本
-  路径写 `/mnt/skills/public/<name>/...`，不要改回 `<skill-dir>`。
 
 ## 验证
 
@@ -61,13 +68,17 @@ run 但保留历史读取。`tests/test_system_agents.py` 覆盖 Gateway 侧的�
 ## 陷阱
 
 - 上游重命名 harness 私有符号时只改 `agents/lead_agent/harness_compat.py` 的
-  导入；散落到 `agent.py` 会让一次同步失败变成多处失败。
+  导入；散落到 `agent.py` 会让一次同步失败变成多处失败。原生 section builder
+  同此。
+- 不要在 `agent.py` 重调 `apply_prompt_template` 或拼接业务层；也不要把
+  `<current_date>`、`<todo_list_system>`、`skill_manage` 引导写回模板，它们由
+  中间件和原生技能段落按运行期提供。
 - `publish_intent_labels` 由 `QueryLabelsMiddleware` 声明，不能再加入
   `create_agent` 的显式工具列表，否则重复注册且 Layer-1 授权结果不一致。
   它必须出现在 `toolset.declared_business_tools()` 的授权候选里。
 - 不要重新引入 `service_skill` / `skill_config` / `load_task_guide`。DataAgent
   的 skill 可见性只由顶层 `skills` 配置和官方授权过滤决定；`describe_skill`
-  由 `build_skill_search_setup` 生成，并要加入 Layer-1 授权候选。
+  由 `build_skill_search_setup` 生成，并加入 Layer-1 授权候选。
 - 修改 `DataAgentSettings` 字段必须同步 `config.example.yaml`；该模型
   `extra="forbid"`，多一个字段会让装配在运行期失败。`default_model` 写
   `all`/空值表示不限定；`mcp_plugins` 含 `"all"` 时设置模型会归一为不限，

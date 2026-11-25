@@ -1,7 +1,7 @@
 """DataAgent lead-agent package.
 
-``build_data_agent`` lives in ``agent.py`` and is imported lazily so reading the
-prompt does not pull in the whole assembly stack.
+``build_data_agent`` lives in ``agent.py`` and is imported lazily so a caller
+that only needs the prompt resource does not resolve the provider callable.
 """
 
 from __future__ import annotations

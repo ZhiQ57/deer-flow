@@ -44,10 +44,9 @@ class DataAgentSettings(BaseModel):
     tool_groups: list[str] | None = None
     mcp_plugins: list[str] | None = None
 
-    # The retrieval tool must be exposed without a name prefix. Direct SQL
-    # execution is expected to arrive through the same MCP server.
-    sqlrag_tool_name: str = "sqlrag_retrieve"
-    require_sqlrag_retrieve: bool = True
+    # MCP tools are configured by the operator in ``extensions_config.json``.
+    # DataAgent imposes no tool-name contract: whatever the authorized MCP
+    # servers expose is the run's tool surface.
 
     # Delegation is off by default: the DataAgent loop is the supported flow.
     subagent_enabled: bool = False
@@ -86,14 +85,6 @@ class DataAgentSettings(BaseModel):
             return None
         stripped = [item.strip() for item in value if isinstance(item, str) and item.strip()]
         return stripped
-
-    @field_validator("sqlrag_tool_name")
-    @classmethod
-    def _validate_tool_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("sqlrag_tool_name must not be empty")
-        return value
 
     @field_validator("max_concurrent_subagents", "max_total_subagents", mode="before")
     @classmethod

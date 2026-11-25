@@ -42,24 +42,42 @@ DataAgent 将自然语言报表需求发布为七类意图标签。用户可以�
 
 ## 分层业务提示词
 
-业务文本统一位于 `backend/packages/extensions/data_agent/agents/lead_agent/prompts/`，按以下顺序构建：
+业务文本统一位于 `backend/packages/extensions/data_agent/agents/lead_agent/prompts/`。
+DataAgent 不再在官方提示词之后追加业务层：`default_system.md` 是系统提示词的
+唯一根模板（以 `<role>` 开始），业务规则全中文并在进程内缓存；其余三层按槽位
+注入：
 
 | 文件 | 职责 |
 | --- | --- |
-| `soul.md` | DataAgent 身份、交互原则、工具与数据边界 |
-| `intent_route.md` | 七类标签定义、未知值处理、`next_step` 与修改请求 |
-| `clarification.md` | 何时用原生 `ask_clarification` 澄清歧义、如何提问、与标签发布的关系 |
-| `retrieval_guide.md` | 实际查询时的检索、只读 SQL 与结果依据 |
+| `default_system.md` | 身份、保密与交互规则、工作区、引用、关键提醒；含全部模板槽位 |
+| `intent_transfer.md` | 七类标签定义、未知值处理、`next_step` 与修改请求 |
+| `clarification_system.md` | 何时用原生 `ask_clarification` 澄清歧义、如何提问、与标签发布的关系 |
+| `task_workflow.md` | 实际查询时的检索、只读 SQL 与结果依据 |
 
-`clarification.md` 独立成层，便于后续对澄清行为做 A/B 实验；删除或替换该层不影响标签合同与检索规则。`build_data_agent_prompt()` 使用安装包资源读取文件，与工作目录无关；wheel 包含这四个 Markdown 文件。缺失或空文件会使装配失败，不会静默采用部分规则。构建结果在进程内缓存，修改提示词后须重启 Gateway。
+依赖宿主配置或运行授权的原生能力不复制进业务模板，而是在装配时通过槽位填入
+DeerFlow 的 section builder：技能清单、延迟 MCP 工具、MCP 路由提示、子代理、
+记忆工具、ACP 与自定义挂载、脚本指引和技能优先提醒。未启用的特性输出空串，
+不占 Token；上游升级工具协议时槽位自动跟随。交互运行注入业务澄清层，定时、
+自主或 webhook 运行改用 `RunInteractionPolicy` 的自主假设提示；宿主
+`lead_prompt_overlay` 在渲染末尾执行。
+
+`<current_date>`、`<memory>`、`<project>`、`<client_context>` 和
+`<todo_list_system>` 不写入模板：它们由 `DynamicContextMiddleware`、
+`DurableContextMiddleware` 与 `TodoMiddleware` 在请求期注入，静态副本会与
+真实日期冲突或诱导模型调用未绑定的工具。
+
+`build_data_agent_prompt()` 使用安装包资源读取文件，与工作目录无关；wheel
+包含这四个 Markdown 文件。缺失、空文件或缺少必需槽位都会使装配失败，不会
+静默采用部分规则。业务层在进程内缓存，修改提示词后须重启 Gateway；原生特性
+段落继续使用 harness 各自的缓存。
 
 DataAgent 是管理员配置的系统级智能体，不是用户私有的 Custom Agent。
 `config.yaml` 的 `service_agents` 条目把 `provider` 指向
 `data_agent.agents.lead_agent.agent:build_data_agent`；Gateway 按
 `module:callable` 加载本包，由本包复用官方模型、工具、授权与中间件模块组装
-执行链，再追加业务提示词和 `QueryLabelsMiddleware`。Gateway 不静态导入业务
-包，所以同步上游不会丢失业务代码。默认会话、其他 Agent、bootstrap 和子代理
-继续走官方 `assemble_lead_agent`。
+执行链，再整体组装系统提示词并接入 `QueryLabelsMiddleware`。Gateway 不静态
+导入业务包，所以同步上游不会丢失业务代码。默认会话、其他 Agent、bootstrap
+和子代理继续走官方 `assemble_lead_agent`。
 
 新会话入口使用裸名 `/workspace/chats/new?agent=data-agent`；真正发送时，运行
 准入从数据库解析调用者的访问别名、重写 run 并绑定线程，之后该会话固定在

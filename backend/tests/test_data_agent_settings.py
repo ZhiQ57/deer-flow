@@ -54,6 +54,16 @@ def test_unknown_settings_key_is_rejected():
         DataAgentSettings.model_validate({"unexpected": True})
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("sqlrag_tool_name", "sqlrag_retrieve"), ("require_sqlrag_retrieve", True)],
+)
+def test_retired_mcp_tool_requirement_is_rejected(key, value):
+    """MCP tools are configured in extensions_config.json, not per system agent."""
+    with pytest.raises(ValidationError):
+        DataAgentSettings.model_validate({key: value})
+
+
 def test_example_config_data_agent_entry_validates_after_registry_folding():
     raw = yaml.safe_load((_REPO_ROOT / "config.example.yaml").read_text(encoding="utf-8"))
     entry = next(item for item in raw["service_agents"] if item["name"] == "data-agent")

@@ -26,7 +26,7 @@
 | `agents/service_agent/data_agent/query_intent_approval_middleware.py` | 已删除；澄清改用官方 `ClarificationMiddleware` 与 `ask_clarification` |
 | `agents/lead_agent` 的业务装配差异 | `agents/lead_agent/agent.py`（`build_data_agent` 统一入口） |
 | 业务设置、工具策略、私有符号兼容 | `agents/lead_agent/{settings,toolset,harness_compat}.py` |
-| 业务提示词注入 | `agents/lead_agent/prompt.py` + `agents/lead_agent/prompts/` |
+| 业务提示词组装（整体接管系统提示词 + 原生特性槽位） | `agents/lead_agent/prompt.py` + `agents/lead_agent/prompts/` |
 | `agents/middlewares/query_labels_middleware.py` | `agents/middlewares/query_labels_middleware.py` |
 | `models/qwen_provider.py` | `models/qwen_provider.py` |
 | `tools/builtins/query_labels_tool.py` | `tools/query_labels_tool.py` |
@@ -34,7 +34,10 @@
 
 业务提示词统一使用 `agents/lead_agent/prompts/` 下的四层 Markdown
 （`default_system.md`、`intent_transfer.md`、`clarification_system.md`、
-`task_workflow.md`）。
+`task_workflow.md`）。`default_system.md` 是系统提示词的唯一根模板（以
+`<role>` 开始），原生技能、延迟工具、MCP 路由、子代理、记忆工具、ACP/挂载等
+段落通过槽位在装配时由 harness section builder 填入；`<current_date>`、
+`<todo_list_system>` 等运行期上下文继续由中间件注入。
 
 ## 当前宿主接入边界
 
@@ -55,8 +58,9 @@
    有效授权；撤销后禁止新 run，但所有者仍可读取历史会话用于审计。
 5. `agents/lead_agent/agent.py` 按官方顺序复用模型解析、工具加载、Layer-1
    授权、延迟工具、中间件构建、HITL、状态 schema 归一化与 `create_agent`；
-   差异是业务提示词、`QueryLabelsMiddleware`、技能走官方 public 加载、无
-   `update_agent`、以及 `service_agents` 提供的模型与工具设置。
+   差异是系统提示词由本包整体组装（不再调用官方 `apply_prompt_template`）、
+   `QueryLabelsMiddleware`、技能走官方 public 加载、无 `update_agent`、以及
+   `service_agents` 提供的模型与工具设置。
 6. harness 私有符号（下划线名）只在 `agents/lead_agent/harness_compat.py`
    导入。上游重命名时只修这一个文件，并由运行时测试暴露遗漏。
 
@@ -98,5 +102,7 @@ uv run ruff format --check packages/extensions/data_agent
 ## 已删除的废弃依赖
 
 `table_rag` 本地实现及其启动包装、配置示例、Docker 服务、Skill、E2E 测试已按
-用户要求删除。`sqlrag_retrieve` 外部 MCP 接口保留；SQL 数据源绑定只依赖执行
-数据库 DSN，位于 MCP server 侧。
+用户要求删除。`sqlrag_retrieve` 不再由 DataAgent 硬性要求：MCP 工具统一由
+`extensions_config.json` 配置，旧的 `sqlrag_tool_name` /
+`require_sqlrag_retrieve` 设置已删除；SQL 数据源绑定只依赖执行数据库 DSN，
+位于 MCP server 侧。

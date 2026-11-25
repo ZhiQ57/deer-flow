@@ -200,7 +200,6 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 "description": "Runtime test system agent",
                 "settings": {
                     "default_model": "runtime-test-model",
-                    "require_sqlrag_retrieve": False,
                     "subagent_enabled": False,
                     "memory_enabled": False,
                 },
@@ -357,10 +356,13 @@ def _assert_data_agent_prompt(prompt: str) -> None:
     assert _OLD_SOUL not in prompt
     assert _HOST_POLICY in prompt
     assert "## System-Context Confidentiality (CRITICAL)" in prompt
-    assert "<soul>" in prompt and "<skill_system>" in prompt
-    # The business block is appended after the native prompt inside one system
-    # message; each layer is delimited by its XML tag, in precedence order.
-    assert prompt.index("## System-Context Confidentiality (CRITICAL)") < prompt.index("<data_agent_system>")
+    # The business template is the root of the system prompt; no native prompt
+    # is layered underneath it and no runtime-owned context is frozen into it.
+    # The host overlay may prepend text, so only its presence is asserted here.
+    assert "<role>" in prompt
+    assert "<data_agent_system>" not in prompt
+    assert "<todo_list_system>" not in prompt
+    # Each business layer is delimited by its XML tag, in precedence order.
     tags = ["<intent_transfer>", "<clarification_system>", "<task_workflow>"]
     assert all(prompt.count(tag) >= 1 for tag in tags)
     assert [prompt.rindex(tag) for tag in tags] == sorted(prompt.rindex(tag) for tag in tags)
@@ -528,7 +530,7 @@ def test_default_and_private_agents_keep_native_runtime(runtime):
             assert _LABEL_TOOL not in names
             assert _RETIRED_APPROVAL_TOOL not in names
             assert _CLARIFICATION_TOOL in names
-            assert "<data_agent_system>" not in _system_prompt(payload)
+            assert "<intent_transfer>" not in _system_prompt(payload)
             assert _HOST_POLICY in _system_prompt(payload)
             if expected_soul:
                 assert expected_soul in _system_prompt(payload)
@@ -572,7 +574,7 @@ def test_factory_dispatches_the_alias_via_context_and_skips_official_flows(runti
     assert _RETIRED_APPROVAL_TOOL not in names
     if enabled:
         assert _CLARIFICATION_TOOL in names
-    assert ("<data_agent_system>" in _system_prompt(payload)) is enabled
+    assert ("<intent_transfer>" in _system_prompt(payload)) is enabled
     assert runtime.config.extensions.middlewares == []
 
 
