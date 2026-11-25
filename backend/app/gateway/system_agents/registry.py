@@ -169,7 +169,7 @@ def load_system_agent_definitions(app_config: AppConfig | None = None) -> tuple[
         # Display metadata may be written at the entry level; fold it into
         # settings so callers have one place to read metadata and the provider
         # receives the same shape.
-        for key in ("display_name", "description", "model", "default_model", "tool_groups", "service_skill"):
+        for key in ("display_name", "description", "model", "default_model", "tool_groups"):
             if key in entry and key not in merged_settings:
                 merged_settings[key] = entry[key]
         seen.add(resolved_name)

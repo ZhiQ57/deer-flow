@@ -58,6 +58,6 @@ def declared_business_tools() -> list[BaseTool]:
     """Tools bound by middleware rather than the explicit tool list.
 
     ``publish_intent_labels`` must be in the Layer-1 authorization candidates
-    even though LangChain folds it in from ``QueryLabelsMiddleware.tools``.
+    even though LangChain folds it in from the middleware ``tools`` list.
     """
     return [publish_query_labels_tool]

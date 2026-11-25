@@ -996,6 +996,16 @@ service_agents:
   plugin is available; names beside `"all"` do not narrow it. A list without
   `"all"` limits the agent to those MCP installation IDs. Omit the key to keep
   the all-enabled default.
+- The DataAgent provider uses DeerFlow's native public-skill loading. It reads
+  the enabled skills under `<skills.path>/public/`, applies the same skill
+  authorization filter as the lead agent, and projects them to
+  `/mnt/skills/public/<name>/`. With `skills.deferred_discovery: true` the
+  system prompt carries only `<skill_index>` and the model calls
+  `describe_skill` for details; otherwise the full skill metadata is rendered.
+  DataAgent has no separate `service_skill` or `skill_config` allowlist: the
+  top-level `skills` configuration and the authorization provider decide what a
+  run can see. A skill that ships scripts or `references/` belongs in
+  `skills/public/` so the sandbox can read it.
 - Access is granted per user through the admin API; see
   [System agent access](API.md#system-agent-access). New conversations use
   `/workspace/chats/new?agent=<name>` and resolve the user's alias when the

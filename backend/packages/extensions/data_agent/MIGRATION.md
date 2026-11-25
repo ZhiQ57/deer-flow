@@ -33,7 +33,8 @@
 | SQL 阶段与实体抽取中间件、审批工具 | 已删除；SQL 检索与执行改由 MCP server 提供 |
 
 业务提示词统一使用 `agents/lead_agent/prompts/` 下的四层 Markdown
-（`soul.md`、`intent_route.md`、`clarification.md`、`retrieval_guide.md`）。
+（`default_system.md`、`intent_transfer.md`、`clarification_system.md`、
+`task_workflow.md`）。
 
 ## 当前宿主接入边界
 
@@ -54,8 +55,8 @@
    有效授权；撤销后禁止新 run，但所有者仍可读取历史会话用于审计。
 5. `agents/lead_agent/agent.py` 按官方顺序复用模型解析、工具加载、Layer-1
    授权、延迟工具、中间件构建、HITL、状态 schema 归一化与 `create_agent`；
-   差异是业务提示词、`QueryLabelsMiddleware`、无技能/无 `update_agent`、以及
-   `service_agents` 提供的模型与工具设置。
+   差异是业务提示词、`QueryLabelsMiddleware`、技能走官方 public 加载、无
+   `update_agent`、以及 `service_agents` 提供的模型与工具设置。
 6. harness 私有符号（下划线名）只在 `agents/lead_agent/harness_compat.py`
    导入。上游重命名时只修这一个文件，并由运行时测试暴露遗漏。
 
@@ -68,6 +69,9 @@
 | `extension.py` | `service_ability` 扩展入口 |
 | `service/` | 能力配置、注册表、`service_states` schema/reducer |
 | `agents/middlewares/runtime_middleware.py` | 向官方装配追加提示词的旧中间件 |
+| `skills/` | 私有 `service_skill` 注册表、内存加载、`skill_config` 选择与注入模板 |
+| `agents/middlewares/task_guide_middleware.py` | 拦截 `load_task_guide` 并注入私有任务指南 |
+| `tools/load_task_guide_tool.py` | 私有任务指南声明工具 |
 | `deerflow-extension.json` | 旧扩展清单元数据 |
 | `gateway/provider.py`、`gateway/assembly.py` 等 `gateway/` 目录 | 类路径 provider 与旧装配位置；已迁入 `agents/lead_agent/` |
 | Gateway `app/gateway/service_ability.py`、`app/gateway/modules/sql_execution/` | 旧能力解析与直连 SQL 执行 |
@@ -82,6 +86,7 @@ cd backend
 uv run python -m pytest \
   tests/test_gateway_data_agent_runtime.py tests/test_system_agents.py \
   tests/test_data_agent_intent_labels.py tests/test_data_agent_prompts.py \
+  tests/test_data_agent_settings.py tests/test_qwenpaw_public_skills.py \
   tests/test_qwen_provider.py -q
 uv run ruff check packages/extensions/data_agent
 uv run ruff format --check packages/extensions/data_agent

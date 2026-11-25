@@ -191,21 +191,6 @@ def test_registry_parses_mapping_and_folds_display_metadata():
     assert by_name["report-agent"].enabled is False
 
 
-def test_registry_folds_service_skill_catalog_into_settings():
-    entries = {
-        _AGENT: {
-            "provider": f"{__name__}:fake_system_agent_provider",
-            "service_skill": [{"name": "x-a", "enable": True, "version": "v1"}],
-            "settings": {"label": "primary"},
-        }
-    }
-    definitions = load_system_agent_definitions(_app_config(entries))
-    # The catalog is written next to ``settings`` but providers receive one
-    # merged mapping, so the business package does not import Gateway modules.
-    assert definitions[0].settings["service_skill"] == [{"name": "x-a", "enable": True, "version": "v1"}]
-    assert definitions[0].settings["label"] == "primary"
-
-
 def test_registry_accepts_list_form_and_skips_only_broken_entries():
     config = SimpleNamespace(
         service_agents=[

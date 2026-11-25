@@ -2285,7 +2285,7 @@ skills:
   # The LLM discovers skill details on demand via the describe_skill tool.
   # This keeps the system prompt compact and prefix-cache friendly when many
   # skills are installed.
-  # deferred_discovery: true
+  deferred_discovery: true
 
 # ============================================================================
 # SkillScan Configuration
@@ -3812,15 +3812,9 @@ service_agents:
     description: "xxxxx"                  # 用户看到的介绍
     enabled: true                         # 是否默认开启
     provider: data_agent.agents.lead_agent.agent:build_data_agent      # 动态加载适配
-    # 业务私有 Skill 目录（catalog）。文件放在 <skills.path>/private/<name>/SKILL.md，
-    # 启动后一次性载入进程内存，不会投影到沙箱 /mnt/skills，也不出现在技能索引里。
-    # 这里只声明可用性；真正启用哪些由 settings.skill_config.private 选择。
-    # 未开启、未找到或未在 private 中选中的条目会被跳过，不会让组装失败。
-    service_skill: []                       # 为空表示没有私有 Skill；条目示例：
-      # - name: example-capability
-      #   enable: true
-      #   version: v1                 # 可选：优先读取 private/<name>/v1/SKILL.md
-      #   hint: 聚合统计任务时加载      # 可选：给模型看的一句话触发提示；缺省取 SKILL.md description
+    # Skills 全部走 DeerFlow 官方 public 路径：放在 skills/public/<name>/，
+    # 由顶层 skills 配置加载并投影到 /mnt/skills/public/<name>/。
+    # DataAgent 不再有独立的 service_skill / skill_config 白名单。
     # 设置运行时参数
     settings:
       # 沿用 deerflow 默认运行时配置
@@ -3831,12 +3825,6 @@ service_agents:
       default_model: all                  # all = all configured models
       # 设置 DataAgent 授权使用的MCP工具(区别extensions_config.json配置全局)
       mcp_plugins: ["all", "vfssql-mcp"]  # 默认=["all"], 增加特定MCP时继续扩展
-      skill_config:
-        enabled: true                     # 总开关；false = public/private 都不启用
-        public: ["all"]                   # null/["all"]=全部 public；[]=全关；[name...]=白名单
-        private: []                       # null/["all"]=全部已启用 service_skill；[]=全关；[name...]=按需注入
-        max_skill_chars: 12000            # 单次 load_service_skill 调用的总字符预算
-        max_skills_per_call: 3            # 单次最多加载几个能力
       # 工具注册、中间件注册、子代理注册都以代码硬加载, 无需额外增加解析加载难度
     
   - name: clinical_desision_agent

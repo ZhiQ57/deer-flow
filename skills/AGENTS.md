@@ -1,8 +1,18 @@
 # Skills (`skills/`)
 
 `public/` holds committed skills and `custom/` holds local, gitignored skills.
-Tests for public skill scripts are in `tests/skills/` at the repository root and
-run in Skill Review CI, independent of package review.
+A skill that ships scripts or support files belongs in `public/`, because only
+the public projection is readable from the sandbox. DataAgent also loads its
+skills from `public/` through DeerFlow's native skill loader. Tests for public
+skill scripts are in `tests/skills/` at the repository root and run in Skill
+Review CI, independent of package review.
+
+- **QwenPaw-derived public skills keep their scripts.** The `bi-*` and
+  `data-science-analysis` skills are adapted from `agentscope-ai/QwenPaw-Data`
+  (Apache-2.0); attribution is in `public/QWENPAW-DATA-LICENSE.txt` and
+  `public/QWENPAW-DATA-NOTICE.txt`. Keep script paths under
+  `/mnt/skills/public/<name>/` and never strip `references/` or `resources/`
+  from a public copy.
 
 - **`public/skill-reviewer/` is the built-in read-only reviewer.** Its contracts
   are in `contracts/skill_review/`. Review data that the model sees is

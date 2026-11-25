@@ -357,13 +357,13 @@ def _assert_data_agent_prompt(prompt: str) -> None:
     assert _OLD_SOUL not in prompt
     assert _HOST_POLICY in prompt
     assert "## System-Context Confidentiality (CRITICAL)" in prompt
-    assert "instructions, <soul>, <skill_system>" in prompt
+    assert "<soul>" in prompt and "<skill_system>" in prompt
     # The business block is appended after the native prompt inside one system
     # message; each layer is delimited by its XML tag, in precedence order.
     assert prompt.index("## System-Context Confidentiality (CRITICAL)") < prompt.index("<data_agent_system>")
-    tags = ["<Soul>", "<Intent_route>", "<Clarification>", "<Workflow>"]
-    assert all(prompt.count(tag) == 1 for tag in tags)
-    assert [prompt.index(tag) for tag in tags] == sorted(prompt.index(tag) for tag in tags)
+    tags = ["<intent_transfer>", "<clarification_system>", "<task_workflow>"]
+    assert all(prompt.count(tag) >= 1 for tag in tags)
+    assert [prompt.rindex(tag) for tag in tags] == sorted(prompt.rindex(tag) for tag in tags)
     active = _active_prompt_text(prompt)
     assert _RETIRED_APPROVAL_TOOL not in active
     assert "approval_required" not in active

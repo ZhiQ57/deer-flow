@@ -10,9 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-from data_agent.skills.models import ServiceSkillSpec, SkillConfig
+from pydantic import BaseModel, ConfigDict, field_validator
 
 ReasoningEffort = Literal["low", "medium", "high"]
 
@@ -59,19 +57,6 @@ class DataAgentSettings(BaseModel):
     # Memory uses the DataAgent namespace, keeping its facts separate from the
     # default lead agent and from user-created agents.
     memory_enabled: bool = True
-
-    # Private service skills. The catalog is declared next to ``settings`` in
-    # config.yaml and folded in by the Gateway registry; the selection lives
-    # under ``skill_config.private``. Unknown or disabled names are skipped.
-    service_skill: list[ServiceSkillSpec] = Field(default_factory=list)
-    skill_config: SkillConfig = Field(default_factory=SkillConfig)
-
-    @field_validator("service_skill", mode="before")
-    @classmethod
-    def _normalize_service_skill(cls, value: object) -> object:
-        # A catalog block whose entries are all commented out parses as null;
-        # treat it as an empty catalog instead of failing assembly.
-        return [] if value is None else value
 
     @field_validator("default_model", mode="before")
     @classmethod

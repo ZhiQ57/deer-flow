@@ -81,7 +81,7 @@ def test_main_reviews_changed_public_skill_and_skips_deleted_skill_md(
             b"M",
             b"skills/public/alpha/references/guide.md",
             b"M",
-            b"skills/private/not-public/SKILL.md",
+            b"skills/custom/not-public/SKILL.md",
             b"",
         ]
     )

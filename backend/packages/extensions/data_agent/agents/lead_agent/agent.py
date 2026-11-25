@@ -7,7 +7,8 @@ normalizer and ``create_agent`` in the same order as ``assemble_lead_agent``.
 The differences are the business surface:
 
 * the model/tool/memory settings come from ``service_agents.data-agent``;
-* skills and ``update_agent`` are absent (a system agent is not user-editable);
+* ``update_agent`` is absent (a system agent is not user-editable);
+* skills use DeerFlow's native public-skill loading and authorization;
 * ``QueryLabelsMiddleware`` is part of the chain and declares
   ``publish_intent_labels`` as a middleware tool;
 * the DataAgent prompt layers are appended after the native prompt.
@@ -49,12 +50,8 @@ from data_agent.agents.lead_agent.prompt import build_data_agent_prompt
 from data_agent.agents.lead_agent.settings import DataAgentSettings
 from data_agent.agents.lead_agent.toolset import apply_tool_policy, declared_business_tools
 from data_agent.agents.middlewares.query_labels_middleware import QueryLabelsMiddleware
-from data_agent.skills.prompt import build_service_capability_section
-from data_agent.skills.public_skills import resolve_public_selection
-from data_agent.skills.registry import load_service_skill_registry
-from data_agent.skills.tool import build_service_skill_tool
 from deerflow.agents.interaction_policy import resolve_run_interaction_policy
-from deerflow.agents.lead_agent.prompt import apply_prompt_template, has_bash_tool
+from deerflow.agents.lead_agent.prompt import apply_prompt_template, get_enabled_skills_for_config, has_bash_tool
 from deerflow.agents.middlewares.tool_declarations import (
     layer_one_outcome,
     narrow_declared_tools,
@@ -62,6 +59,7 @@ from deerflow.agents.middlewares.tool_declarations import (
 )
 from deerflow.agents.task_continuity.tools import append_task_continuity_tools
 from deerflow.agents.thread_state import get_thread_state_schema, normalize_middleware_state_schemas
+from deerflow.authz.skill_filter import filter_available_skills_by_authorization, resolve_skill_authorization
 from deerflow.authz.tool_filter import apply_tool_authorization
 from deerflow.config.app_config import AppConfig, get_app_config
 from deerflow.config.memory_config import should_use_memory_tools
@@ -77,6 +75,7 @@ from deerflow.runtime.checkpoint_mode import (
 )
 from deerflow.runtime.user_context import resolve_config_user_id
 from deerflow.scheduler.runtime import SCHEDULER_CAPABILITY_CONTEXT_KEY, is_scheduler_capability
+from deerflow.skills.describe import build_skill_search_setup
 from deerflow.subagents.capacity import configured_subagent_max_running
 from deerflow.tools.conversation import CONVERSATION_READER_CONTEXT_KEY
 from deerflow.tracing import build_tracing_callbacks
@@ -175,26 +174,28 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
     interaction_policy = resolve_run_interaction_policy(config)
     mode = _freeze_checkpoint_mode(config, resolved_app_config)
 
-    # Skills: public skills keep the stock discoverable surface; private
-    # service skills live in process memory and reach the conversation only
-    # through ``load_service_skill``. The capability index below carries names
-    # and trigger hints, never private bodies.
-    skill_config = settings.skill_config
-    public_available, public_names = resolve_public_selection(skill_config, resolved_app_config)
-    service_registry = load_service_skill_registry(
-        resolved_app_config.skills.get_skills_path(),
-        settings.service_skill,
+    # Skills use the same public catalog, authorization filter and deferred
+    # discovery switch as the official lead agent. DataAgent keeps no separate
+    # allowlist: the top-level ``skills`` config and authorization provider own
+    # which public skills a run can see.
+    skill_authorization = resolve_skill_authorization(cfg, resolved_app_config)
+    enabled_skills = get_enabled_skills_for_config(resolved_app_config, user_id=resolved_user_id)
+    available_skills = filter_available_skills_by_authorization(
+        None,
+        context=cfg,
+        app_config=resolved_app_config,
+        user_id=resolved_user_id,
+        candidate_skill_names=[skill.name for skill in enabled_skills] if skill_authorization is not None else None,
+        authorization=skill_authorization,
     )
-    selected_service_skills = service_registry.select(skill_config.private) if skill_config.enabled else ()
-    service_skill_tool = (
-        build_service_skill_tool(
-            service_registry,
-            allowed={skill.name for skill in selected_service_skills},
-            max_chars=skill_config.max_skill_chars,
-            max_skills=skill_config.max_skills_per_call,
-        )
-        if selected_service_skills
-        else None
+    if available_skills is not None:
+        enabled_skills = [skill for skill in enabled_skills if skill.name in available_skills]
+    skill_search_enabled = bool(resolved_app_config.skills.deferred_discovery)
+    skill_setup = build_skill_search_setup(
+        enabled_skills,
+        enabled=skill_search_enabled,
+        container_base_path=resolved_app_config.skills.container_path,
+        skill_authorization=skill_authorization,
     )
 
     # Model policy: a request model wins over the configured default, and
@@ -256,8 +257,7 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
             "subagent_enabled": subagent_enabled,
             "tool_groups": settings.tool_groups,
             "mcp_plugins": settings.mcp_plugins,
-            "available_skills": sorted(public_names) if public_names else None,
-            "service_skills": [{"name": skill.name, "version": skill.version} for skill in selected_service_skills],
+            "available_skills": sorted(available_skills) if available_skills is not None else None,
             "allowed_subagents": None,
             "memory_enabled": memory_enabled,
         }
@@ -295,13 +295,6 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
     )
     # The business tool policy validates the exact sqlrag_retrieve contract.
     raw_tools = apply_tool_policy(raw_tools, settings)
-    if service_skill_tool is not None:
-        if any(getattr(tool, "name", None) == service_skill_tool.name for tool in raw_tools):
-            raise ValueError(
-                f"DataAgent tool name {service_skill_tool.name!r} is already registered. "
-                "Rename the conflicting MCP tool or disable this private skill."
-            )
-        raw_tools.append(service_skill_tool)
     # A stray MCP tool with our reserved name must not shadow the declared one.
     business_tools = declared_business_tools()
     business_names = {tool.name for tool in business_tools}
@@ -309,6 +302,8 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
 
     authorization_candidates = [*configured_tools]
     _append_named_tools_without_conflicts(authorization_candidates, business_tools, kind="DataAgent")
+    if skill_setup.describe_skill_tool is not None:
+        authorization_candidates.append(skill_setup.describe_skill_tool)
     if memory_enabled and should_use_memory_tools(resolved_app_config.memory):
         _append_memory_tools(authorization_candidates)
     _append_project_document_tools_if_pinned(authorization_candidates, cfg)
@@ -321,6 +316,8 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         context=cfg,
         app_config=resolved_app_config,
     )
+    # Neither configured nor business-declared tools include the lazily built
+    # describe_skill tool; authorization decides whether it reaches the graph.
     layer_one = layer_one_outcome(authorization_candidates, authorized_tools)
     configured_tools = [tool for tool in authorized_tools if id(tool) in configured_tool_ids]
     # Middleware-declared tools are bound by QueryLabelsMiddleware, never by
@@ -343,7 +340,7 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         model_name=model_name,
         agent_name="data-agent",
         custom_middlewares=[QueryLabelsMiddleware()],
-        available_skills=public_available,
+        available_skills=available_skills,
         memory_enabled=memory_enabled,
         # Never replace the thread's skill projection with an empty set.
         owns_agent_skill_projection=False,
@@ -352,6 +349,7 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         mcp_routing_middleware=mcp_routing_middleware,
         user_id=resolved_user_id,
         authorization_provider=authz_provider,
+        skill_authorization=skill_authorization,
         subagent_execution_capacity=subagent_execution_capacity,
     )
     middlewares, declared_authorized = narrow_declared_tools(
@@ -374,12 +372,12 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         max_concurrent_subagents=max_concurrent_subagents,
         max_total_subagents=max_total_subagents,
         agent_name=None,
-        available_skills=public_available,
+        available_skills=available_skills,
         app_config=resolved_app_config,
         deferred_names=setup.deferred_names,
         mcp_routing_hints_section=mcp_routing_hints_section,
         user_id=resolved_user_id,
-        skill_names=public_names,
+        skill_names=skill_setup.skill_names or None,
         allowed_subagents=None,
         subagent_execution_capacity=subagent_execution_capacity,
         interaction_policy=interaction_policy,
@@ -389,9 +387,6 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
     # The default agent may have a global SOUL.md; DataAgent owns its persona.
     native_prompt = _SOUL_BLOCK.sub("", system_prompt, count=1).rstrip()
     system_prompt = f"{native_prompt}\n\n{build_data_agent_prompt()}"
-    capability_section = build_service_capability_section(selected_service_skills)
-    if capability_section:
-        system_prompt = f"{system_prompt}\n\n{capability_section}"
 
     bound_middlewares = normalize_middleware_state_schemas(middlewares, mode)
     verify_declared_tool_view(bound_middlewares, authorized_names=declared_authorized)
@@ -419,7 +414,7 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
         tools=final_tools,
         middlewares=middlewares,
         deferred_names=setup.deferred_names,
-        enabled_skills=list(public_names),
+        enabled_skills=enabled_skills,
         effective_policies={
             "bootstrap": False,
             "non_interactive": not interaction_policy.allows_clarification,
@@ -435,6 +430,6 @@ def _assemble_data_agent(config: RunnableConfig, *, settings: DataAgentSettings,
                 "enabled": resolved_app_config.tool_search.enabled,
                 "catalog_hash": setup.catalog_hash,
             },
-            "deferred_skills": bool(public_names),
+            "deferred_skills": skill_search_enabled,
         },
     )
