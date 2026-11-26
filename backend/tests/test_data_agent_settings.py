@@ -76,3 +76,17 @@ def test_example_config_data_agent_entry_validates_after_registry_folding():
     assert settings.mcp_plugins is None
     assert settings.subagent_enabled is True
     assert settings.memory_enabled is True
+
+
+def test_dev_config_data_agent_entry_keeps_mcp_tools_enabled():
+    """The shipped dev config must not select an empty MCP plugin set.
+
+    ``mcp_plugins: []`` is a hard deny in ``filter_mcp_plugins``. DataAgent
+    reaches SQL only through MCP, so an empty list leaves it without its data
+    tools while the default lead agent still sees them.
+    """
+    raw = yaml.safe_load((_REPO_ROOT / "config.dev.yaml").read_text(encoding="utf-8"))
+    entry = next(item for item in raw["service_agents"] if item["name"] == "data-agent")
+    definitions = load_system_agent_definitions(SimpleNamespace(service_agents=[entry]))
+    settings = DataAgentConfig.model_validate(dict(definitions[0].settings))
+    assert settings.mcp_plugins is None

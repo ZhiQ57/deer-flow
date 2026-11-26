@@ -79,7 +79,8 @@ run 但保留历史读取。`tests/test_system_agents.py` 覆盖 Gateway 侧的�
 - 修改 `DataAgentConfig` 字段必须同步 `config.example.yaml`；该模型
   `extra="forbid"`，多一个字段会让装配在运行期失败。`default_model` 写
   `all`/空值表示不限定；`mcp_plugins` 含 `"all"` 时设置模型会归一为不限，
-  否则 Gateway 会把它当成插件 ID 过滤掉全部工具。
+  否则 Gateway 会把它当成插件 ID 过滤掉全部工具，`[]` 也会全禁 MCP。DataAgent
+  只经 MCP 访问数据，部署配置应写 `["all"]` 或省略该键。
 - 提示词按固定文件名和顺序读取，缺层或空层直接失败，没有回退。
 - QwenPaw 派生的 public Skill 保留脚本和 `references/`、`resources/`；脚本路径写
   `/mnt/skills/public/<name>/...`，不要改回 `<skill-dir>`。宿主工具名要换成

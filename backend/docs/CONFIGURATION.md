@@ -994,8 +994,8 @@ service_agents:
   A concrete name is only the starting selection.
 - `mcp_plugins: ["all", ...]` disables MCP filtering, so every installed MCP
   plugin is available; names beside `"all"` do not narrow it. A list without
-  `"all"` limits the agent to those MCP installation IDs. Omit the key to keep
-  the all-enabled default.
+  `"all"` limits the agent to those MCP installation IDs, and an empty list
+  (`[]`) disables every MCP tool. Omit the key to keep the all-enabled default.
 - The DataAgent provider uses DeerFlow's native public-skill loading. It reads
   the enabled skills under `<skills.path>/public/`, applies the same skill
   authorization filter as the lead agent, and projects them to

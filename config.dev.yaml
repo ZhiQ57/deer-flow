@@ -555,8 +555,9 @@ service_agents:
       # 设置 DataAgent 默认使用模型(测试最优默认模型)
       # 用户可更改模型, 不限制
       default_model: all                  # all = all configured models
-      # 设置 DataAgent 授权使用的MCP工具(区别extensions_config.json配置全局)
-      mcp_plugins: []                     # 默认=[], 不使用任何MCP Server.
+      # DataAgent 只经 MCP 访问数据。["all"]=不按安装实例过滤，使用全部已启用 MCP。
+      # 注意：[] 表示全禁而不是默认全开；只有省略该键或写 "all" 才全量启用。
+      mcp_plugins: ["all"]
       # 工具注册、中间件注册、子代理注册都以代码硬加载, 无需额外增加解析加载难度
     
   - name: clinical_desision_agent
