@@ -116,6 +116,7 @@ Each guide is the full reference for its topic. Open the one you need.
 | Token usage dashboard, workspace, chat archive | [Workspace UI](docs/guide/workspace.md) |
 | Terminal workbench | [Terminal Workbench (TUI)](docs/guide/tui.md) |
 | Personal access tokens, stream actions, embedded Python client | [API Access and Python Client](docs/guide/api-and-client.md) |
+| External app integration: auth, sessions, message history, streaming, data-agent | [External Integration Guide](docs/guide/external-integration.md) |
 | Trace correlation, LangSmith, Langfuse, Monocle | [Tracing and Observability](docs/guide/observability.md) |
 | Deployment risks, admin model, security recommendations | [Security Notice](docs/guide/security.md) |
 
