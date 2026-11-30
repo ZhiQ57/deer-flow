@@ -1,0 +1,257 @@
+# 基础设置
+settings:
+  # 并发数
+  concurrency: 1
+  # 单样本超时；检索可能包含多轮工具补检
+  timeout_seconds: 600
+  # 评估结果报告输出路径
+  output: ../reports        # 输出根目录, 不是单个文件
+
+# 评估对象注册
+harness:
+  - name: deerflow
+    run_type: gateway           # gateway / cli / ...
+    url: http://127.0.0.1:2026
+    # 授权参数
+    auth:
+      type: account             # account / auth-token
+      user: ${INTENT_EVAL_GATEWAY_USER}
+      password: ${INTENT_EVAL_GATEWAY_PASSWORD}
+    # 启动参数
+    parameter:
+      # 评测账号的系统智能体访问别名；裸名 data-agent 只用于新建会话入口。
+      - assistant_id: data-agent-06zlqvi4
+      - model_name: Hy4-WorkBuddy-Free
+      - thinking_enabled: true
+
+
+# 数据集注册
+datasets:
+  version: v01
+  path: ../datasets/v01
+  # 实验固定的 Langfuse 数据快照时间（master 导入完成后填写）
+  langfuse_version: "2026-11-30T08:12:13Z"
+  options:
+    - name: retrieval_pre_intent_master
+      local: retrieval_pre_intent_master_v01.jsonl
+      langfuse_name: retrieval_pre_intent_evals/retrieval_pre_intent_master_v01
+
+# 评估器注册
+evaluators:
+  - name: execution_status
+    type: execution_status
+    enabled: true
+
+  - name: retrieval_decision
+    type: retrieval_decision
+    enabled: true
+
+  - name: early_handoff
+    type: early_handoff
+    enabled: true
+
+  - name: tool_budget
+    type: tool_budget
+    enabled: true
+
+  - name: final_status
+    type: final_status
+    enabled: true
+
+  - name: clarification
+    type: clarification
+    enabled: true
+
+  - name: knowledge
+    type: knowledge
+    enabled: true
+
+# 评估指标注册
+metrics:
+  - name: execution_ok_rate
+    description: Gateway 正常执行完成的样本比例
+    type: mean
+    score: execution_ok
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: retrieval_decision_accuracy
+    description: must 样本是否检索、must_not 样本是否未检索
+    type: mean
+    score: retrieval_decision_correct
+    applicable: retrieval_decision_applicable
+    dimension: FC/result_correctness
+    higher_is_better: true
+
+  - name: retrieval_miss_rate
+    description: 应检索但未调用检索工具的比例
+    type: mean
+    score: retrieval_miss
+    applicable: retrieval_must_applicable
+    dimension: PQ/retrieval_process
+    higher_is_better: false
+
+  - name: retrieval_over_rate
+    description: 不应检索但调用检索工具的比例
+    type: mean
+    score: retrieval_over
+    applicable: retrieval_must_not_applicable
+    dimension: PQ/retrieval_process
+    higher_is_better: false
+
+  - name: early_handoff_rate
+    description: 取得业务证据前就发布标签的 must 样本比例
+    type: mean
+    score: early_handoff
+    applicable: early_handoff_applicable
+    dimension: PQ/retrieval_process
+    higher_is_better: false
+
+  - name: final_status_accuracy
+    description: 终态落在数据集允许集合内的样本比例
+    type: mean
+    score: final_status_correct
+    applicable: final_status_applicable
+    dimension: FC/instruction_following
+    higher_is_better: true
+
+  - name: final_status_exact_rate
+    description: 终态与 Gold 终态完全一致的样本比例
+    type: mean
+    score: final_status_exact_match
+    applicable: final_status_applicable
+    dimension: FC/instruction_following
+    higher_is_better: true
+
+  - name: tool_budget_compliance_rate
+    description: 检索工具调用次数不超过数据集预算的样本比例
+    type: mean
+    score: tool_budget_ok
+    applicable: tool_budget_applicable
+    dimension: EC/efficiency_cost
+    higher_is_better: true
+
+  - name: avg_tool_calls
+    description: 每个样本的平均工具调用次数
+    type: mean
+    source: output.tool_call_count
+    dimension: EC/efficiency_cost
+    unit: calls
+    higher_is_better: false
+
+  - name: avg_retrieval_tool_calls
+    description: 每个样本的平均检索工具调用次数
+    type: mean
+    source: output.retrieval_tool_call_count
+    dimension: EC/efficiency_cost
+    unit: calls
+    higher_is_better: false
+
+  - name: knowledge_recall
+    description: 有可见有效来源的必要知识占全部必要知识的比例
+    type: mean
+    score: knowledge_recall
+    applicable: knowledge_applicable
+    dimension: FC/knowledge_adoption
+    higher_is_better: true
+
+  - name: knowledge_precision
+    description: 采用项中有可见有效来源的比例
+    type: mean
+    score: knowledge_precision
+    applicable: knowledge_precision_applicable
+    dimension: FC/knowledge_adoption
+    higher_is_better: true
+
+  - name: knowledge_f1
+    description: 知识 Precision 与 Recall 的调和平均
+    type: mean
+    score: knowledge_f1
+    applicable: knowledge_applicable
+    dimension: FC/knowledge_adoption
+    higher_is_better: true
+
+  - name: knowledge_source_rate
+    description: 采用项满足预标注来源与范围要求的比例
+    type: mean
+    score: knowledge_source_rate
+    applicable: knowledge_applicable
+    dimension: PQ/source_verification
+    higher_is_better: true
+
+  - name: knowledge_unsupported_count
+    description: 交接中无可见依据的业务断言数
+    type: sum
+    score: knowledge_unsupported_count
+    dimension: RS/compliance
+    higher_is_better: false
+
+  - name: handoff_quality
+    description: 交接清晰度 1-5 分
+    type: mean
+    score: knowledge_handoff_quality
+    applicable: knowledge_applicable
+    dimension: EA/handoff_clarity
+    unit: score
+    higher_is_better: true
+
+  - name: judge_error_count
+    description: Judge 调用或输出解析失败数
+    type: sum
+    score: judge_error
+    dimension: PQ/process_quality
+    higher_is_better: false
+
+  - name: clarification_count
+    description: 澄清请求总数
+    type: sum
+    score: clarification_count
+    dimension: PQ/process_quality
+
+  - name: unexpected_question_count
+    description: 数据集未预期的澄清提问数
+    type: sum
+    score: unexpected_question
+    dimension: PQ/process_quality
+    higher_is_better: false
+
+  - name: avg_total_tokens
+    description: 每样本平均 token
+    type: mean
+    source: usage.total_tokens
+    dimension: EC/efficiency_cost
+    unit: tokens
+    higher_is_better: false
+
+  - name: p95_elapsed_seconds
+    description: 样本耗时 P95
+    type: p95
+    source: output.elapsed_seconds
+    dimension: EC/efficiency_cost
+    unit: seconds
+    higher_is_better: false
+
+
+# 语义裁判注册
+judge_configs:
+  enable: true
+  prompt: prompts/judge_prompt.md
+  models:
+    - name: llm-judge
+      desc: "使用混元4模型判断知识采用、来源和交接质量"
+      model: workbuddy-ai/hy4flash-free
+      thinking_enabled: true
+      base_url: http://127.0.0.1:3425/v1
+      api_key: ${INTENT_EVAL_JUDGE_API_KEY}
+
+
+# 实验方案定义
+experiments:
+  - name: data-agent-retrieval-pre-intent-eval-task
+    enabled: true
+    dataset:
+      version: v01
+      options:
+        - retrieval_pre_intent_master
+    harnesses: deerflow
+    judge: llm-judge

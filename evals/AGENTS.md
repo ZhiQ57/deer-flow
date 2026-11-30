@@ -103,7 +103,7 @@ evals/
 | SQL Schema Recall | `task/process/schema_recall_evals/` | `03-...SQL Schema Recall 评测.md` | 待建 | 待建 | 待建 |
 | 意图识别 | `task/process/intent_evals/` | `03-...意图识别评测.md` | v01 已建（94 条） | 导入脚本已建 | 待建 |
 | 歧义澄清 | 待建 `clarify_evals/` | `03-...歧义澄清评测（意图前）.md` | 规划 | 规划 | 规划 |
-| 业务检索（意图前） | 待建 `retrieval_pre_intent_evals/` | `03-...业务检索能力评测-意图前.md` | 规划 | 规划 | 规划 |
+| 业务检索（意图前） | `task/process/query_retrieval_before_intent_evals/` | `03-...业务检索能力评测-意图前.md` | v01 已建（10 条） | 导入 + 运行脚本已建 | v01 全量 10 条（full2）已建 |
 | 业务检索（意图后） | 待建 `retrieval_post_intent_evals/` | `03-...业务检索能力评测-意图后.md` | 规划 | 规划 | 规划 |
 | SQL 生成 | 待建 `sql_generation_evals/` | `03-...SQL 生成评测.md` | 规划 | 规划 | 规划 |
 | 业务检索（综合） | — | `03-...业务检索能力评测.md` | 拆分说明/沿革，以意图前、意图后为准 | — | — |

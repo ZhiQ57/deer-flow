@@ -1,0 +1,69 @@
+{
+  "experiment": "data-agent-retrieval-pre-intent-eval-task",
+  "run_label": "full1",
+  "created_at": "2026-11-26T08:12:17.186695+00:00",
+  "dataset": {
+    "name": "retrieval_pre_intent_master",
+    "langfuse_name": "retrieval_pre_intent_evals/retrieval_pre_intent_master_v01",
+    "version": "2026-11-26T07:48:44+00:00",
+    "source_file": "D:\\A-PythonWork\\AOpenGithub\\deer-flow\\evals\\task\\process\\query_retrieval_before_intent_evals\\datasets\\v01\\retrieval_pre_intent_master_v01.jsonl",
+    "source_sha256": "46a94ca593aea89e700822349b0b905f92e9dff3a085e119c2085f65e7f18084",
+    "sample_count": 10
+  },
+  "harness": {
+    "name": "deerflow",
+    "run_type": "gateway",
+    "url": "http://127.0.0.1:2026",
+    "assistant_id": "data-agent-06zlqvi4",
+    "model_name": "Hy4-WorkBuddy-Free",
+    "thinking_enabled": true
+  },
+  "settings": {
+    "concurrency": 1,
+    "timeout_seconds": 600.0
+  },
+  "framework": {
+    "langfuse_sdk": "5.2.0",
+    "scikit_learn": "1.9.1",
+    "scipy": "1.18.1",
+    "numpy": "2.5.5"
+  },
+  "judge": {
+    "name": "llm-judge",
+    "model": "workbuddy-ai/hy4flash-free",
+    "thinking_enabled": true,
+    "prompt_sha256": "3be0efd3e1abbb7284d85b6ead7b3643fe1586e38afa8d1bf403a0b2949530ad"
+  },
+  "evaluators": [
+    "execution_status",
+    "retrieval_decision",
+    "tool_budget",
+    "final_status",
+    "clarification",
+    "knowledge"
+  ],
+  "metrics": [
+    "execution_ok_rate",
+    "retrieval_decision_accuracy",
+    "retrieval_miss_rate",
+    "retrieval_over_rate",
+    "final_status_accuracy",
+    "final_status_exact_rate",
+    "tool_budget_compliance_rate",
+    "avg_tool_calls",
+    "avg_retrieval_tool_calls",
+    "knowledge_recall",
+    "knowledge_precision",
+    "knowledge_f1",
+    "knowledge_source_rate",
+    "knowledge_unsupported_count",
+    "handoff_quality",
+    "judge_error_count",
+    "clarification_count",
+    "unexpected_question_count",
+    "avg_total_tokens",
+    "p95_elapsed_seconds"
+  ],
+  "trace_coverage": "full_messages",
+  "experiment_url": "http://127.0.0.1:6001/project/cmwabxzl60007o04meoo5uj70/experiments/results?baseline=cf0214546a9a0287"
+}

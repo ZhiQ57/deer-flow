@@ -24,7 +24,13 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-testpaths = ["task/process/intent_evals/scripts"]
+testpaths = [
+    "task/process/intent_evals/scripts",
+    "task/process/query_retrieval_before_intent_evals/scripts",
+]
+# 两个任务目录都有 scripts/__init__.py；默认 prepend 模式会把它们当成
+# 同一个顶层包，importlib 模式按文件路径导入，避免模块名冲突。
+addopts = "--import-mode=importlib"
 
 [tool.ruff]
 line-length = 240

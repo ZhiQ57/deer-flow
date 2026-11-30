@@ -1,0 +1,190 @@
+{
+  "counts": {
+    "sample_count": 10,
+    "scored_count": 10,
+    "failed_count": 0,
+    "missing_count": 0
+  },
+  "run_evaluations": [
+    {
+      "name": "run_scored_items",
+      "value": 10.0,
+      "comment": null
+    },
+    {
+      "name": "run_judge_configured",
+      "value": 1.0,
+      "comment": null
+    },
+    {
+      "name": "run_expected_items",
+      "value": 10.0,
+      "comment": null
+    },
+    {
+      "name": "run_missing_items",
+      "value": 0.0,
+      "comment": "task 异常或未返回结果的样本数；为 0 才表示全部进入评分"
+    },
+    {
+      "name": "execution_ok_rate",
+      "value": 1.0,
+      "comment": "sum=10, applicable=10"
+    },
+    {
+      "name": "retrieval_decision_accuracy_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "retrieval_decision_accuracy",
+      "value": 0.3,
+      "comment": "sum=3, applicable=10"
+    },
+    {
+      "name": "retrieval_miss_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=7"
+    },
+    {
+      "name": "retrieval_miss_rate",
+      "value": 1.0,
+      "comment": "sum=7, applicable=7"
+    },
+    {
+      "name": "retrieval_over_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=3"
+    },
+    {
+      "name": "retrieval_over_rate",
+      "value": 0.0,
+      "comment": "sum=0, applicable=3"
+    },
+    {
+      "name": "final_status_accuracy_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "final_status_accuracy",
+      "value": 0.8,
+      "comment": "sum=8, applicable=10"
+    },
+    {
+      "name": "final_status_exact_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "final_status_exact_rate",
+      "value": 0.8,
+      "comment": "sum=8, applicable=10"
+    },
+    {
+      "name": "tool_budget_compliance_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "tool_budget_compliance_rate",
+      "value": 0.9,
+      "comment": "sum=9, applicable=10"
+    },
+    {
+      "name": "avg_tool_calls",
+      "value": 1.2,
+      "comment": "sum=12, applicable=10"
+    },
+    {
+      "name": "avg_retrieval_tool_calls",
+      "value": 0.0,
+      "comment": "sum=0, applicable=10"
+    },
+    {
+      "name": "knowledge_recall_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "knowledge_recall",
+      "value": 0.0,
+      "comment": "sum=0, applicable=10"
+    },
+    {
+      "name": "knowledge_precision_applicable",
+      "value": 1.0,
+      "comment": "applicable=4"
+    },
+    {
+      "name": "knowledge_precision",
+      "value": 0.0,
+      "comment": "sum=0, applicable=4"
+    },
+    {
+      "name": "knowledge_f1_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "knowledge_f1",
+      "value": 0.0,
+      "comment": "sum=0, applicable=10"
+    },
+    {
+      "name": "knowledge_source_rate_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "knowledge_source_rate",
+      "value": 0.0,
+      "comment": "sum=0, applicable=10"
+    },
+    {
+      "name": "knowledge_unsupported_count",
+      "value": 8.0,
+      "comment": "count=10, sum=8"
+    },
+    {
+      "name": "handoff_quality_applicable",
+      "value": 1.0,
+      "comment": "applicable=10"
+    },
+    {
+      "name": "handoff_quality",
+      "value": 2.0,
+      "comment": "sum=20, applicable=10"
+    },
+    {
+      "name": "judge_error_count",
+      "value": 0.0,
+      "comment": "count=10, sum=0"
+    },
+    {
+      "name": "clarification_count",
+      "value": 0.0,
+      "comment": "count=10, sum=0"
+    },
+    {
+      "name": "unexpected_question_count",
+      "value": 0.0,
+      "comment": "count=10, sum=0"
+    },
+    {
+      "name": "avg_total_tokens",
+      "value": 19207.3,
+      "comment": "sum=192073, applicable=10"
+    },
+    {
+      "name": "p95_elapsed_seconds_applicable",
+      "value": 1.0,
+      "comment": "count=10"
+    },
+    {
+      "name": "p95_elapsed_seconds",
+      "value": 21.484,
+      "comment": "p95, count=10"
+    }
+  ]
+}

@@ -1,0 +1,390 @@
+{
+  "tool_set_id": "vfssql_mcp_tools_v01",
+  "snapshot_id": "vfssql_text2sql_snapshot_20261126",
+  "captured_at": "2026-11-26T00:00:00Z",
+  "source": "http://127.0.0.1:8765/mcp",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "fast_search",
+        "description": "召回候选表、字段、值映射及关联，返回 SDK 已投影的文本。\n\n    Args:\n        query: 自然语言业务问题；候选路径须继续用文件工具核验。\n        ctx: 已认证请求上下文，不属于模型输入。\n\n    Returns:\n        仅含原文 TextContent 的响应，不提供结构化评测或通道数据。\n    ",
+        "parameters": {
+          "properties": {
+            "query": {
+              "maxLength": 16384,
+              "minLength": 1,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object",
+          "title": "fast_searchArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "vfs_tree_folder",
+        "description": "通过 SDK 查看虚拟文件夹，保留精简目录与动态省略说明。\n\n    Args:\n        ctx: 已认证请求上下文，不属于模型输入参数。\n        path: 要查看的虚拟文件夹；省略或空字符串使用默认展示目录。\n        show_summary: 是否返回当前目录的 index/evidence/graph 摘要，默认开启。\n\n    Returns:\n        成功包含 status=success、workspace_content，按开关附加 file_summaries；\n        可识别业务失败仅包含 status=faile、msg。摘要各最多 1000 字符。\n\n    Raises:\n        ToolError: 请求缺少可信身份，按既有 MCP 认证契约处理。\n    ",
+        "parameters": {
+          "properties": {
+            "path": {
+              "default": "",
+              "maxLength": 4096,
+              "title": "Path",
+              "type": "string"
+            },
+            "show_summary": {
+              "default": true,
+              "title": "Show Summary",
+              "type": "boolean"
+            }
+          },
+          "type": "object",
+          "title": "vfs_tree_folderArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "vfs_bash_execute",
+        "description": "通过 VFSSQL 解释受限 Bash。\n\n    Args:\n        command: 虚拟文件系统支持的 Bash 子集命令。\n        ctx: 已认证请求的工具上下文。\n\n    Returns:\n        SDK 的结构化只读命令结果。\n    ",
+        "parameters": {
+          "properties": {
+            "command": {
+              "maxLength": 16384,
+              "minLength": 1,
+              "title": "Command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object",
+          "title": "vfs_bash_executeArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "vfs_grep_file",
+        "description": "按多个普通文本检索词搜索 VFSSQL 虚拟文件。\n\n    Args:\n        ctx: 已认证请求上下文，不属于模型输入。\n        querys: 非空检索词数组，按区分大小写的字面量 OR 匹配，同一行只返回一次。\n        paths: 虚拟目录或文件数组；省略或空数组使用 tree 的默认根，不修改输入数组。\n        show_line: 是否返回从 1 开始的真实 line_number，默认开启。\n        is_recursive: 是否搜索所有下级文件，关闭时只搜索目录直接包含的文件。\n        top_k: 全部路径共享的匹配行数上限，默认 100，范围 1–1000。\n\n    Returns:\n        成功包含 status=success、matches、truncated、time；失败附加 msg，\n        status=faile 且 matches 为空。time 为秒；超长行的省略说明由 SDK 提供。\n\n    Raises:\n        ToolError: 请求缺少可信身份，遵循既有认证契约。\n    ",
+        "parameters": {
+          "properties": {
+            "querys": {
+              "items": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Querys",
+              "type": "array"
+            },
+            "paths": {
+              "default": [],
+              "items": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Paths",
+              "type": "array"
+            },
+            "show_line": {
+              "default": true,
+              "title": "Show Line",
+              "type": "boolean"
+            },
+            "is_recursive": {
+              "default": true,
+              "title": "Is Recursive",
+              "type": "boolean"
+            },
+            "top_k": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Top K",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "querys"
+          ],
+          "type": "object",
+          "title": "vfs_grep_fileArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "vfs_cat_read",
+        "description": "读取 VFSSQL 虚拟文件，保留换行并支持 cat -n。\n\n    Args:\n        ctx: 已认证请求上下文，不属于模型输入。\n        file_path: tree 或 grep 返回的完整虚拟文件路径。\n        show_line: 是否为所有行添加从 1 开始的行号，包括空行。\n\n    Returns:\n        status=success/faile、result_content、truncated、timeout；失败附加 msg。\n        timeout 是实际执行耗时，单位毫秒；超限保留前缀与省略提示。\n    ",
+        "parameters": {
+          "properties": {
+            "file_path": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "title": "File Path",
+              "type": "string"
+            },
+            "show_line": {
+              "default": false,
+              "title": "Show Line",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "file_path"
+          ],
+          "type": "object",
+          "title": "vfs_cat_readArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "vfs_find_file",
+        "description": "查找 VFSSQL 目录下的文件与目录。\n\n    Args:\n        ctx: 已认证请求上下文，不属于模型输入。\n        folder_path: 需要搜索的虚拟目录。\n        type: file 文件、folder 目录、any 两者均可。\n        patterns: 按条目名称匹配的 glob 数组，多个条件为 OR，空数组也表示全部。\n        exclude_dirs: 排除的目录名称及其后代。\n        modified_within_days: 最近 N 天更新的当前索引内容，null 不按时间筛选；不是业务库数据时间。\n        max_results: 最大返回条目数；超限保留已有条目与省略提示，不虚报总数。\n\n    Returns:\n        status=success/faile、result_content、truncated、timeout；失败附加 msg。\n        result_content 为带类型和实际公开路径的文本；timeout 为实际毫秒。\n    ",
+        "parameters": {
+          "properties": {
+            "folder_path": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "title": "Folder Path",
+              "type": "string"
+            },
+            "type": {
+              "default": "any",
+              "enum": [
+                "file",
+                "folder",
+                "any"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "patterns": {
+              "default": [
+                "*"
+              ],
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Patterns",
+              "type": "array"
+            },
+            "exclude_dirs": {
+              "default": [],
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Exclude Dirs",
+              "type": "array"
+            },
+            "modified_within_days": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Modified Within Days"
+            },
+            "max_results": {
+              "default": 100,
+              "minimum": 1,
+              "title": "Max Results",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "folder_path"
+          ],
+          "type": "object",
+          "title": "vfs_find_fileArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "vfs_sed",
+        "description": "读取指定行范围或返回 sed 替换预览，不修改虚拟文件。\n\n    Args:\n        ctx: 已认证请求上下文，不属于模型输入。\n        file_path: 需要处理的虚拟文件路径。\n        operation: print_range 读取范围；substitute_preview 生成替换预览。\n        start_line: print_range 必填，起始行号从 1 开始。\n        end_line: print_range 必填，包含结束行且不能小于起始行。\n        pattern: substitute_preview 必填，非空文本或 POSIX 正则。\n        replacement: substitute_preview 必填，允许空字符串；正则模式支持 & 和反斜杠数字组引用。\n        pattern_mode: literal 字面量、basic_regex 基本正则、extended_regex 扩展正则。\n        replace_all: true 替换每行全部匹配；false 只替换每行第一次匹配。\n\n    Returns:\n        status=success/faile、file_path、operation、result_content、changed、truncated、timeout。\n        失败附加 msg；changed 在读取范围或截断且未知时为 null，timeout 为实际毫秒。\n    ",
+        "parameters": {
+          "properties": {
+            "file_path": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "title": "File Path",
+              "type": "string"
+            },
+            "operation": {
+              "enum": [
+                "print_range",
+                "substitute_preview"
+              ],
+              "title": "Operation",
+              "type": "string"
+            },
+            "start_line": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Start Line"
+            },
+            "end_line": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "End Line"
+            },
+            "pattern": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pattern"
+            },
+            "replacement": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Replacement"
+            },
+            "pattern_mode": {
+              "default": "literal",
+              "enum": [
+                "literal",
+                "basic_regex",
+                "extended_regex"
+              ],
+              "title": "Pattern Mode",
+              "type": "string"
+            },
+            "replace_all": {
+              "default": false,
+              "title": "Replace All",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "file_path",
+            "operation"
+          ],
+          "type": "object",
+          "title": "vfs_sedArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "sql_execute",
+        "description": "执行单条只读业务 SQL，在内部还原公开表名并返回原始结果。\n\n    Args:\n        sql: 已核验表字段的 SELECT/只读 WITH，表名使用检索返回的公开名。\n        ctx: 已认证请求上下文。\n        parameters: :name 占位符的标量值，与 SQL 完全对应。\n        max_rows: 期望返回行数，仍受服务器配置上限限制。\n\n    Returns:\n        columns、按列顺序排列的 rows、实际返回行数及截断/错误状态；\n        Decimal、日期、UUID、二进制等使用明确类型标签，内部 SQL/映射不返回。\n    ",
+        "parameters": {
+          "properties": {
+            "sql": {
+              "maxLength": 65536,
+              "minLength": 1,
+              "title": "Sql",
+              "type": "string"
+            },
+            "parameters": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Parameters"
+            },
+            "max_rows": {
+              "anyOf": [
+                {
+                  "maximum": 10000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Rows"
+            }
+          },
+          "required": [
+            "sql"
+          ],
+          "type": "object",
+          "title": "sql_executeArguments"
+        }
+      }
+    }
+  ]
+}
