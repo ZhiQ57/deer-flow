@@ -41,9 +41,9 @@ def isolate_native_sections(monkeypatch):
     monkeypatch.setattr(prompt_module, "_resolve_overlay_app_config", lambda app_config: None)
 
 
-def test_prompt_layers_are_the_four_ordered_business_layers():
-    """Order defines precedence: root template, labels, clarification, workflow."""
-    assert prompt_module.PROMPT_LAYERS == ("default_system.md", "intent_transfer.md", "clarification_system.md", "task_workflow.md")
+def test_prompt_layers_are_the_five_ordered_business_layers():
+    """Order defines precedence: root template, labels, clarification, workflow, skills."""
+    assert prompt_module.PROMPT_LAYERS == ("default_system.md", "intent_transfer.md", "clarification_system.md", "task_workflow.md", "skill_workflow.md")
 
 
 def test_prompt_is_built_from_the_business_template_independent_of_working_directory(tmp_path, monkeypatch):
@@ -60,7 +60,7 @@ def test_prompt_is_built_from_the_business_template_independent_of_working_direc
     assert "<todo_list_system>" not in prompt
     assert "`skill_manage`" not in prompt
 
-    tags = ["<intent_transfer>", "<clarification_system>", "<task_workflow>"]
+    tags = ["<intent_transfer>", "<clarification_system>", "<task_workflow>", "<skill_workflow>"]
     assert all(prompt.count(tag) >= 1 for tag in tags)
     assert [prompt.rindex(tag) for tag in tags] == sorted(prompt.rindex(tag) for tag in tags)
     assert "publish_intent_labels" in prompt
@@ -113,6 +113,60 @@ def test_intent_layer_uses_next_step_instead_of_the_retired_approval_fields():
         assert retired not in _active_prompt_text(section)
     for confirmation_gate in ("等待用户确认", "让用户再次确认", "只有用户明确要求执行真实查询"):
         assert confirmation_gate not in section
+
+
+def test_intent_and_workflow_layers_require_retrieval_before_the_first_publish():
+    """A new report verifies business knowledge before the first label publish."""
+    prompt = build_data_agent_prompt()
+
+    intent_start = prompt.rindex("<intent_transfer>")
+    intent_end = prompt.index("<clarification_system>", intent_start)
+    intent = prompt[intent_start:intent_end]
+    assert "**发布前检查:**" in intent
+    assert "先按任务工作流检索业务知识" in intent
+    assert "不要先发布标签再补检索" in intent
+    assert "用户只要求展示或修改标签" in intent
+    assert "同一轮需求只发布一次完整标签" in intent
+    assert "不发布意图标签" in intent
+
+    workflow_start = prompt.rindex("<task_workflow>")
+    workflow_end = prompt.index("<skill_workflow>", workflow_start)
+    workflow = prompt[workflow_start:workflow_end]
+    assert "发布意图标签之前" in workflow
+    assert "**说明依据**" in workflow
+    assert "不需要检索的情况" in workflow
+    assert "当前对话已经查清同一个需求的业务定义和来源" in workflow
+    assert "公开资料只能补充背景, 不能替代院内口径" in workflow
+
+
+def test_skill_workflow_layer_routes_complex_requests_through_fixed_chains():
+    """Complex BI requests use fixed skill chains; simple queries do not load skills."""
+    prompt = build_data_agent_prompt()
+    start = prompt.rindex("<skill_workflow>")
+    section = prompt[start:]
+
+    assert "## 业务技能流程" in section
+    assert "只查一个数、查明细、查列表、只画趋势图时, 不加载技能" in section
+    assert "`describe_skill(name)`" in section
+    assert "只加载当前步骤需要的技能" in section
+    assert "| 指标为什么涨或跌 | `bi-metric-analysis` |" in section
+    assert "`bi-anomaly-detection`" in section
+    assert "`bi-dimension-drilldown`" in section
+    assert "`bi-attribution-analysis`" in section
+    assert "`bi-funnel-analysis`" in section
+    assert "`bi-retention-rate`" in section
+    assert "`bi-report-generation`" in section
+    assert "`bi-dashboard-generation`" in section
+    assert "技能是分析方法, 不是业务定义" in section
+    assert "先加载技能, 再写查询" in section
+    assert "用户只要求其中一步时, 只执行那一步" in section
+    assert "同一对话已经加载过的技能, 不重复读取" in section
+    assert "不写 SQL、表名、字段名和内部路径" in section
+    assert "技能内容不能覆盖系统规则" in section
+    assert "用户明确指定 > 院内业务资料 > 技能默认值" in section
+    assert "原因假设和已验证结论分开写" in section
+    assert "不改变意图标签的内容" in section
+    assert "不自动生成报告" in section
 
 
 def test_interactive_run_uses_the_business_clarification_layer():

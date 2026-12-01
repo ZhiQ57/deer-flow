@@ -32,9 +32,9 @@
 | `tools/builtins/query_labels_tool.py` | `tools/query_labels_tool.py` |
 | SQL 阶段与实体抽取中间件、审批工具 | 已删除；SQL 检索与执行改由 MCP server 提供 |
 
-业务提示词统一使用 `agents/lead_agent/prompts/` 下的四层 Markdown
+业务提示词统一使用 `agents/lead_agent/prompts/` 下的五层 Markdown
 （`default_system.md`、`intent_transfer.md`、`clarification_system.md`、
-`task_workflow.md`）。`default_system.md` 是系统提示词的唯一根模板（以
+`task_workflow.md`、`skill_workflow.md`）。`default_system.md` 是系统提示词的唯一根模板（以
 `<role>` 开始），原生技能、延迟工具、MCP 路由、子代理、记忆工具、ACP/挂载等
 段落通过槽位在装配时由 harness section builder 填入；`<current_date>`、
 `<todo_list_system>` 等运行期上下文继续由中间件注入。

@@ -5,7 +5,8 @@
 模板中的 ``{{slot}}`` 占位符在装配时填入：
 
 * 业务层槽位 ``{{intent_transfer}}``、``{{clarification_system}}``、
-  ``{{task_workflow}}`` 来自同目录 Markdown，导入时登记并在进程内缓存；
+  ``{{task_workflow}}``、``{{skill_workflow}}`` 来自同目录 Markdown，导入时
+  登记并在进程内缓存；
 * DeerFlow 原生特性槽位（技能、记忆工具、延迟工具、MCP 路由提示、子代理、
   ACP 与自定义挂载、脚本指引、技能优先提醒）调用 harness 的 section builder
   生成；特性未启用时返回空字符串，不占 Token；
@@ -74,7 +75,8 @@ PROMPT_LAYER_SPECS: tuple[PromptLayer, ...] = (
     PromptLayer("default_system.md", "role", "身份、边界、输出结构与全部模板槽位"),
     PromptLayer("intent_transfer.md", "intent_transfer", "七类意图标签与 next_step 流程"),
     PromptLayer("clarification_system.md", "clarification_system", "歧义澄清与 ask_clarification 合同"),
-    PromptLayer("task_workflow.md", "task_workflow", "检索、只读查询与结果说明"),
+    PromptLayer("task_workflow.md", "task_workflow", "发布前业务检索、只读查询与结果说明"),
+    PromptLayer("skill_workflow.md", "skill_workflow", "复杂分析的业务技能选择、固定流程与技能边界"),
 )
 
 # 兼容既有引用：按注入顺序排列的层文件名。
@@ -286,6 +288,7 @@ def build_data_agent_prompt(
         "intent_transfer": layers["intent_transfer.md"],
         "clarification_system": clarification_system,
         "task_workflow": layers["task_workflow.md"],
+        "skill_workflow": layers["skill_workflow.md"],
         "interaction_thinking_guidance": interaction_thinking_guidance,
         "clarification_reminder": clarification_reminder,
         "skills_section": get_skills_prompt_section(

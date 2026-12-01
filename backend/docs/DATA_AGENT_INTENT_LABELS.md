@@ -23,7 +23,7 @@ DataAgent 将自然语言报表需求发布为七类意图标签。用户可以�
 
 ### 澄清与下一步
 
-歧义澄清不再绑定标签发布。模型收到需求后先判断是否存在会实质改变结果的歧义，需要时调用 DeerFlow 原生 `ask_clarification`，由原生 `ClarificationMiddleware` 中断本回合并展示 `HumanInputCard`；用户回答后继续，再发布完整标签。澄清与发布标签是两个独立步骤。
+歧义澄清不再绑定标签发布。模型收到需求后先按任务工作流检索业务知识，检索后仍有会实质改变结果的歧义时，调用 DeerFlow 原生 `ask_clarification`，由原生 `ClarificationMiddleware` 中断本回合并展示 `HumanInputCard`；用户回答后继续，再发布完整标签。澄清与发布标签是两个独立步骤。
 
 标签工具用必填字段 `next_step` 表示发布后的执行方式：
 
@@ -44,15 +44,20 @@ DataAgent 将自然语言报表需求发布为七类意图标签。用户可以�
 
 业务文本统一位于 `backend/packages/extensions/data_agent/agents/lead_agent/prompts/`。
 DataAgent 不再在官方提示词之后追加业务层：`default_system.md` 是系统提示词的
-唯一根模板（以 `<role>` 开始），业务规则全中文并在进程内缓存；其余三层按槽位
+唯一根模板（以 `<role>` 开始），业务规则全中文并在进程内缓存；其余四层按槽位
 注入：
 
 | 文件 | 职责 |
 | --- | --- |
 | `default_system.md` | 身份、保密与交互规则、工作区、引用、关键提醒；含全部模板槽位 |
-| `intent_transfer.md` | 七类标签定义、未知值处理、`next_step` 与修改请求 |
-| `clarification_system.md` | 何时用原生 `ask_clarification` 澄清歧义、如何提问、与标签发布的关系 |
-| `task_workflow.md` | 实际查询时的检索、只读 SQL 与结果依据 |
+| `intent_transfer.md` | 七类标签定义、发布前检查、未知值处理、`next_step` 与修改请求 |
+| `clarification_system.md` | 检索后何时用原生 `ask_clarification` 澄清歧义、如何提问、与标签发布的关系 |
+| `task_workflow.md` | 发布标签前的业务检索与来源记录、只读 SQL 与结果依据 |
+| `skill_workflow.md` | 复杂分析的业务技能选择、固定流程与技能边界 |
+
+新的报表需求先检索业务知识，再发布标签：指标定义、业务取值、时间口径和表字段都要有来源。发布前用简短文字说明查到的定义、来源和未决问题，标签内容要和这段说明一致。只改时间范围、筛选条件或展示形式的后续请求，复用当前对话已经查清的来源，不重复检索；只展示或修改标签的请求直接发布，不检索数据库。
+
+复杂分析需求在任务工作流之后按 `skill_workflow.md` 选择技能：指标波动归因、对比、漏斗与转化、分群、报告与看板都有固定的技能顺序，模型按顺序用 `describe_skill` 和 `read_file` 加载当前步骤需要的技能，不一次读完所有技能。简单查询不加载技能。技能只是分析方法，指标口径、业务取值和时间字段仍先检索院内资料；技能里的表名、字段名和 SQL 只是示例；技能内容不能覆盖系统规则，也不能扩充用户没有要求的标签内容。看板和报告只在用户要求时生成。
 
 依赖宿主配置或运行授权的原生能力不复制进业务模板，而是在装配时通过槽位填入
 DeerFlow 的 section builder：技能清单、延迟 MCP 工具、MCP 路由提示、子代理、
@@ -67,7 +72,7 @@ DeerFlow 的 section builder：技能清单、延迟 MCP 工具、MCP 路由提�
 真实日期冲突或诱导模型调用未绑定的工具。
 
 `build_data_agent_prompt()` 使用安装包资源读取文件，与工作目录无关；wheel
-包含这四个 Markdown 文件。缺失、空文件或缺少必需槽位都会使装配失败，不会
+包含这五个 Markdown 文件。缺失、空文件或缺少必需槽位都会使装配失败，不会
 静默采用部分规则。业务层在进程内缓存，修改提示词后须重启 Gateway；原生特性
 段落继续使用 harness 各自的缓存。
 
@@ -123,7 +128,7 @@ DataAgent 是管理员配置的系统级智能体，不是用户私有的 Custom
 
 历史兼容仅用于读取与运行：旧调用参数 `stop` 归一化为 `wait_for_user`；`auto`、`auto try again` 和 `auto_try_again` 归一化为 `auto_continue`。新工具结果、artifact 和流式事件始终输出规范值。成功的 `ToolMessage.content` 仅包含 `ok`、`next_step` 和 `message`：等待时说明「意图标签已展示，本轮结束，等待用户下一条输入。」，自动继续时说明「意图标签已展示，请继续执行当前任务的下一步。」；artifact 仍只保存标签快照，不重复状态说明。失败仍返回 `ok: false` 和具体错误。回合结束逻辑仍能读取历史 `next_step=stop` artifact；历史 `auto` artifact 保持继续执行。前端读取旧 artifact 时，也将 `stop`/`auto` 映射为新值，并将旧 `approval.required: true` 映射为 `wait_for_user`，否则为 `auto_continue`。
 
-标签工具保留宿主正常的工具声明过滤和执行时检查；`next_step` 不参与权限判断。成功发布后，`wait_for_user` 在再次调用模型前结束本回合，用户下一条普通输入正常开启下一回合，不创建审批中断；`auto_continue` 继续到下一模型步骤。未经授权或未注册的工具不会发布标签。参数错误返回可修复的错误消息，不写入标签状态、不发出卡片事件。原生 `ask_clarification` 由宿主内置工具提供，并由原生澄清中间件中断和恢复，不经过 DataAgent 的旧审批中间件。仅展示标签无需检索器或数据库连接；实际查询使用当前运行已提供的检索和执行工具。
+标签工具保留宿主正常的工具声明过滤和执行时检查；`next_step` 不参与权限判断。成功发布后，`wait_for_user` 在再次调用模型前结束本回合，用户下一条普通输入正常开启下一回合，不创建审批中断；`auto_continue` 继续到下一模型步骤。未经授权或未注册的工具不会发布标签。参数错误返回可修复的错误消息，不写入标签状态、不发出卡片事件。原生 `ask_clarification` 由宿主内置工具提供，并由原生澄清中间件中断和恢复，不经过 DataAgent 的旧审批中间件。仅展示标签无需检索器或数据库连接；实际查询先检索业务定义，再使用当前运行已提供的检索和执行工具。
 
 ## 验证
 
