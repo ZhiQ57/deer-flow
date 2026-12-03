@@ -6,9 +6,9 @@ DeerFlow 通过既有 HTTP MCP 适配器与 OAuth 客户端凭据流程连接独
 
 | 配置 | 本机验收值 |
 | --- | --- |
-| MCP endpoint | `http://127.0.0.1:8765/mcp` |
-| Keycloak issuer | `http://127.0.0.1:8333/realms/mcp` |
-| Token endpoint | `http://127.0.0.1:8333/realms/mcp/protocol/openid-connect/token` |
+| MCP endpoint | `https://127.0.0.1:8445/mcp`（Docker nginx TLS 代理） |
+| Keycloak issuer | `https://keycloak.local:8333/realms/mcp` |
+| Token endpoint | `https://keycloak.local:8333/realms/mcp/protocol/openid-connect/token` |
 | 后台 Client ID | `backend-mcp-server` |
 | Grant | `client_credentials` |
 | Scope | `vfssql:read` |
@@ -18,7 +18,13 @@ MCP 根地址 `/` 不提供协议接口，必须包含 `/mcp`。Token endpoint �
 
 根 `extensions_config.example.json` 提供默认禁用的 `mcpServers.vfssql`。将该项合并到实际 `extensions_config.json` 并设置 `enabled: true`，保留其他扩展项。DeerFlow 使用 `oauth.token_url`、`grant_type`、`client_id`、`client_secret`、`scope`；VS Code 的 `oauth.clientId` 不能用于 DeerFlow 后台取令牌。
 
-`client_secret` 引用 `$VFSSQL_OAUTH_CLIENT_SECRET`。进程启动前设置该环境变量；本机可以保存到被 Git 忽略的 `.env.vfssql.local`，并通过 uv 的 `--env-file` 加载。不要把 Client Secret 放入 MCP Bearer 头，也不要把短期 Access Token 固定写入配置。
+`client_secret` 引用 `$VFSSQL_MCP_TOKEN`，本机定义在根 `.env`。若改用 `.env.vfssql.local`，变量名必须与 `extensions_config.json` 中的 `$...` 一致。不要把 Client Secret 放入 MCP Bearer 头，也不要把短期 Access Token 固定写入配置。
+
+Docker 部署下有三处容易漏掉的本地配置：
+
+- `type` 填传输类型而不是 URL 协议：HTTPS 地址也必须写 `"type": "http"`。写成 `"https"` 会被 `build_server_params` 判为不支持的传输类型，整个服务被跳过，工具数为零。
+- MCP 与 Keycloak 使用内网自签 CA。把 `SSL_CERT_FILE` 指向 VFSSQL 的 `deploy/tls/ca-bundle.crt`（其中已包含公网根证书和两个内网 CA），否则 token 申请和 MCP 握手都会报 `CERTIFICATE_VERIFY_FAILED`。
+- Windows 系统代理会被 httpx 读取，且 httpx 只认 `NO_PROXY` 环境变量、不读注册表的代理例外列表。设置 `NO_PROXY=keycloak.local,127.0.0.1,localhost`，否则发往 `keycloak.local:8333` 的 token 请求会走代理并报 `SSLEOFError`。
 
 `OAuthTokenManager` 向 Keycloak 发送 `client_secret_post` 表单，缓存 Access Token，并在到期前 60 秒重新申请。当前 Keycloak 客户端接受此方式。服务端继续校验 issuer、audience、有效期和 scope；DeerFlow 不覆盖这些验证。
 
@@ -41,6 +47,7 @@ uv run --no-sync --env-file ../.env --env-file ../.env.vfssql.local `
 
 | 模型可见工具 | 用途 |
 | --- | --- |
+| `vfssql_fast_search` | 仅传业务问题，返回候选表、字段、值映射、关系和探索路径 |
 | `vfssql_vfs_tree_folder` | 查看目录和可选目录摘要 |
 | `vfssql_vfs_find_file` | 按名称 glob、类型与更新时间查找条目 |
 | `vfssql_vfs_grep_file` | 按 `querys` 普通文本数组检索正文，可用 `paths` 缩小范围 |
@@ -48,11 +55,10 @@ uv run --no-sync --env-file ../.env --env-file ../.env.vfssql.local `
 | `vfssql_vfs_sed` | 读取行范围或查看替换预览，不写回文件 |
 | `vfssql_vfs_bash_execute` | 受限虚拟 Bash 操作补充 |
 | `vfssql_sql_execute` | 受控只读 SQL 执行，是否启用以服务配置和实际响应为准 |
-| `vfssql_sql_learn` | 提交待审核知识候选，须有用户授权且服务已开启学习 |
 
 推荐对话：`请用 VFSSQL 查看目录，用 vfs_find_file 找到 <已索引表名>，读取其 desc.md，并用 vfs_grep_file 核对字段。引用完整虚拟路径，不执行 SQL，不提交知识候选。`
 
-截至 2026-10-22，服务提供上述八个工具，旧 `capabilities/search_sql_schema/sql_bash/grep_sql_schema` 已删除，客户端不得继续调用旧名。本集成诊断仅执行目录和文件读取，不测试 SQL 执行或提交知识候选。SQL 执行与学习能力、数据权限以当前服务实际配置和工具响应为准；索引行数不等于实时业务查询结果。DeerFlow 用户不会自动映射为 Keycloak 主体，本配置统一使用后台 Client 的身份。
+当前 Docker 部署提供上述八个工具，旧 `capabilities/search_sql_schema/sql_bash/grep_sql_schema` 已删除，客户端不得继续调用旧名。本集成诊断仅执行目录和文件读取，不测试 SQL 执行。SQL 执行能力与数据权限以当前服务实际配置和工具响应为准；索引行数不等于实时业务查询结果。DeerFlow 用户不会自动映射为 Keycloak 主体，本配置统一使用后台 Client 的身份。
 
 ## 4、验收
 
